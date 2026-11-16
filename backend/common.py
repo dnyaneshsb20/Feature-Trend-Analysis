@@ -43,9 +43,9 @@ MANDATORY_BASELINE = {
     'electronic multi-tripmeter', 'power door locks', 'side impact beams',
     'front impact beams', 'centrally mounted fuel tank', 'passenger side rear view mirror',
     'inside rear view mirror', 'outside rear view mirror', 'day & night rear view mirror',
-    'seat belt warning', 'door ajar warning', 'adjustable seats', 'anti-lock braking system (abs)',
+    'seat belt warning', 'door ajar warning', 'anti-lock braking system (abs)',
     'anti-theft device', 'anti-theft alarm', 'ebd', 'electronic brakeforce distribution (ebd)',
-    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster', 'adjustable headlamps'
+    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster'
 }
 
 # Genuine Legacy Technologies
@@ -58,17 +58,16 @@ GENUINE_LEGACY = {
 # Key Strategic Modern Features
 STRATEGIC_FEATURES = {
     'electric sunroof', 'sunroof', 'sun roof', 'panoramic sunroof', 'cruise control',
-    'touchscreen', 'touchscreen size', 'ventilated front seats', 'ventilated seats',
-    '360 view camera', 'blind spot monitor', 'wireless phone charging',
-    'tyre pressure monitoring system (tpms)', 'air quality control', 'automatic climate control',
-    'push button start', 'rear camera', 'led drls', 'led headlamps', 'projector headlamps',
-    'electronic stability control (esc)', 'hill assist', 'traction control',
+    'adaptive cruise control', 'touchscreen', 'touchscreen size', 'ventilated front seats',
+    'ventilated seats', '360 view camera', 'blind spot monitor', 'blind spot camera',
+    'wireless phone charging', 'tyre pressure monitoring system (tpms)', 'air quality control',
+    'automatic climate control', 'push button start', 'rear camera', 'led drls', 'led headlamps',
+    'projector headlamps', 'electronic stability control (esc)', 'hill assist', 'traction control',
     'side airbag', 'side airbag-rear', 'no. of airbags', 'wireless android auto',
     'apple carplay', 'android auto', 'heads-up display (hud)', 'voice commands',
     'over the air (ota) updates', 'smartwatch app', 'remote ac on/off',
-    'blind spot camera', 'lane keep assist', 'forward collision warning',
-    'automatic emergency braking', 'adaptive cruise control', 'rear ac vents',
-    '6+ airbags (standard / curtain)', 'large touchscreen (≥10-inch)',
+    'lane keep assist', 'forward collision warning', 'automatic emergency braking',
+    'rear ac vents', '6+ airbags (standard / curtain)', 'large touchscreen (≥10-inch)',
     '360-degree surround camera'
 }
 
@@ -85,32 +84,33 @@ EXCLUDED_ATTRIBUTES = {
     'top speed', 'quarter mile', 'quarter mile (tested)', 'city driveability (20-80kmph)',
     'petrol highway mileage', 'diesel highway mileage', 'cng mileage arai',
     'front tread', 'rear tread', 'gearbox',
-    'drive mode types', 'drive modes', 'ambient light colour (numbers)', 'upholstery',
+    'drive mode types', 'ambient light colour (numbers)', 'upholstery',
     'lighting', 'antenna', 'cup holders', 'boot opening', 'safety airbags',
-    'alloy wheel size', 'wheels type', 'acceleration', '0-100kmph', 'petrol mileage arai',
+    'alloy wheel size', 'wheels type', 'acceleration', '0-100kmph', '0-60kmph',
+    'acceleration 0-60kmph', 'petrol mileage arai',
     'diesel mileage arai', 'shock absorbers type',
     'foldable rear seat', 'central console armrest', 'parking sensors',
     'usb charger', 'inbuilt apps'
 }
 
 TEST_TRACK_NOISE = {
-    '0-100kmph (tested)', 'acceleration 0-100kmph', 'top speed', 'quarter mile', 
-    'quarter mile (tested)', 'city driveability (20-80kmph)', 'braking (100-0kmph)', 
-    'braking (80-0 kmph)', 'braking (60-0 kmph)', '3rd gear (30-80kmph)', 
-    '4th gear (40-100kmph)', 'additional features', 'lighting', 'antenna', 
-    'cup holders', 'boot opening'
+    '0-100kmph (tested)', 'acceleration 0-100kmph', '0-60kmph', 'acceleration 0-60kmph',
+    'top speed', 'quarter mile', 'quarter mile (tested)', 'city driveability (20-80kmph)',
+    'braking (100-0kmph)', 'braking (80-0 kmph)', 'braking (60-0 kmph)',
+    '3rd gear (30-80kmph)', '4th gear (40-100kmph)', 'additional features',
+    'lighting', 'antenna', 'cup holders', 'boot opening'
 }
 
 DIMENSION_SPECS = {'Length', 'Width', 'Height', 'Wheel Base', 'Ground Clearance', 'Seating Capacity', 'Boot Space'}
 
 ALIAS_GROUPS = {
-    'Electric Sunroof': ['sun roof', 'sunroof', 'voice assisted sunroof', 'electric sunroof', 'single pane sunroof'],
+    'Electric Sunroof': ['sun roof', 'sunroof', 'voice assisted sunroof', 'electric sunroof', 'single pane sunroof', 'panoramic sunroof'],
     'Rear Parking Camera': ['rear view camera', 'rear camera', 'rear parking camera', 'reverse camera'],
     '360 View Camera': ['360 view camera', '360 camera', '360-degree camera', '360-degree surround camera', 'surround view camera'],
     'Height Adjustable Driver Seat': ['height adjustable driver seat', 'adjustable seats', 'driver seat adjustment', 'height adjustable front seat'],
     'Ventilated Front Seats': ['ventilated front seats', 'ventilated seats', 'ventilated front seat'],
     'Rear Seat Headrest': ['rear seat headrest', 'rear headrest'],
-    'Adjustable Headrest': ['adjustable headrest', 'front headrest', 'rear seat headrest', 'rear headrest'],
+    'Adjustable Headrest': ['adjustable headrest', 'front headrest'],
     'Outside Rear View Mirror (ORVM)': ['outside rear view mirror (orvm)', 'outside rear view mirror', 'passenger side rear view mirror', 'orvm'],
     'Rear Window Defogger': ['rear window defogger', 'rear defogger'],
     'Rear Window Wiper': ['rear window wiper', 'rear wiper', 'rear window washer', 'rear wiper and washer'],
@@ -120,7 +120,8 @@ ALIAS_GROUPS = {
     'Adjustable Steering': ['adjustable steering', 'tilt steering', 'steering column', 'tilt & telescopic steering'],
     'Automatic Climate Control': ['automatic climate control', 'auto climate control', 'climate control', 'automatic air conditioner'],
     'Speakers': ['speakers', 'no. of speakers', 'speaker system'],
-    'Touchscreen Size': ['touchscreen size', 'touchscreen', 'infotainment screen', 'infotainment system'],
+    'Touchscreen Size': ['touchscreen size', 'touchscreen', 'infotainment screen', 'infotainment system', 'touch screen'],
+    'Rear Touchscreen': ['rear touchscreen', 'rear touch screen size'],
     'Wireless Phone Charging': ['wireless phone charging', 'wireless charger'],
     'USB Ports / Charging': ['usb ports', 'usb charger', 'usb & auxiliary input', 'usb port'],
     'Digital Cluster': ['digital cluster', 'digital cluster size', 'digital instrument cluster'],
@@ -134,15 +135,19 @@ ALIAS_GROUPS = {
     'Brake Assist': ['brake assist', 'electronic brake assist (eba)'],
     'KeyLess Entry': ['keyless entry', 'smart keyless entry', 'smart key band', 'push button start / keyless entry'],
     'Boot / Trunk Opener': ['trunk opener', 'remote trunk opener', 'boot opener', 'power boot'],
-    'Blind Spot Monitor': ['blind spot monitor', 'blind spot camera', 'blind spot collision avoidance assist', 'blind spot detection', 'blind spot warning', 'blind spot view monitor'],
-    'Cruise Control': ['cruise control', 'electronic cruise control', 'adaptive cruise control'],
+    'Cruise Control': ['cruise control', 'electronic cruise control', 'manual cruise control'],
+    'Adaptive Cruise Control': ['adaptive cruise control', 'acc', 'intelligent cruise control', 'radar cruise control'],
+    'Blind Spot Monitor': ['blind spot monitor', 'blind spot detection', 'blind spot warning'],
+    'Blind Spot Camera': ['blind spot camera', 'blind spot view monitor'],
+    'Blind Spot Collision Avoidance Assist': ['blind spot collision avoidance assist', 'blind spot collision-avoidance assist'],
     'Rain Sensing Wipers': ['rain sensing wipers', 'rain sensing wiper', 'automatic wipers', 'auto wipers'],
     'Automatic Headlamps': ['automatic headlamps', 'auto headlamps', 'automatic headlights'],
-    'Connected Car Tech': ['connected car tech', 'connected car features', 'inbuilt apps', 'telematics', 'i-connect', 'suzuki connect', 'bluelink', 'kia connect', 'ira']
+    'Connected Car Tech': ['connected car tech', 'connected car features', 'inbuilt apps', 'telematics', 'i-connect', 'suzuki connect', 'bluelink', 'kia connect', 'ira'],
+    'Drive Modes': ['drive modes', 'drive mode types']
 }
 
 CANONICAL_CATEGORY_MAP = {
-    'Electric Sunroof': 'Comfort & Convenience',
+    'Electric Sunroof': 'Exterior',
     'Rear Parking Camera': 'Safety',
     '360 View Camera': 'Safety',
     'Height Adjustable Driver Seat': 'Comfort & Convenience',
@@ -159,6 +164,7 @@ CANONICAL_CATEGORY_MAP = {
     'Automatic Climate Control': 'Comfort & Convenience',
     'Speakers': 'Entertainment & Communication',
     'Touchscreen Size': 'Entertainment & Communication',
+    'Rear Touchscreen': 'Entertainment & Communication',
     'Wireless Phone Charging': 'Entertainment & Communication',
     'USB Ports / Charging': 'Entertainment & Communication',
     'Digital Cluster': 'Interior',
@@ -172,7 +178,22 @@ CANONICAL_CATEGORY_MAP = {
     'Brake Assist': 'Safety',
     'KeyLess Entry': 'Comfort & Convenience',
     'Boot / Trunk Opener': 'Comfort & Convenience',
+    'Cruise Control': 'Comfort & Convenience',
+    'Adaptive Cruise Control': 'ADAS Feature',
+    'Blind Spot Monitor': 'ADAS Feature',
+    'Blind Spot Camera': 'Safety',
+    'Blind Spot Collision Avoidance Assist': 'ADAS Feature',
+    'Rain Sensing Wipers': 'Exterior',
+    'Automatic Headlamps': 'Exterior',
+    'Connected Car Tech': 'Advance Internet Feature',
+    'Drive Modes': 'Comfort & Convenience'
 }
+
+# Pre-compiled reverse lookup mapping: alias -> canonical feature name
+_ALIAS_LOOKUP: Dict[str, str] = {}
+for _canon, _aliases in ALIAS_GROUPS.items():
+    for _a in _aliases:
+        _ALIAS_LOOKUP[_a.lower().strip()] = _canon
 
 TECH_SUCCESSION = {
     'projector headlamps': 'LED Headlamps',
@@ -221,87 +242,23 @@ def _normalize_feature_name(raw_name: str) -> str:
     n = raw_name.strip()
     nl = n.lower()
     
-    # 1. Dimensions
+    # 1. Direct O(1) canonical alias mapping (covers all ALIAS_GROUPS consistently)
+    if nl in _ALIAS_LOOKUP:
+        return _ALIAS_LOOKUP[nl]
+    
+    # 2. Dimensions & Core Specifications
     if nl in ('ground clearance (laden)', 'ground clearance unladen', 'ground clearance', 'reported ground clearance (unladen)'):
         return 'Ground Clearance'
     if nl in ('boot space', 'reported boot space', 'boot space rear seat folding'):
         return 'Boot Space'
     if nl in ('wheelbase', 'wheel base'):
         return 'Wheel Base'
+    if nl in ('petrol fuel tank capacity (litres)', 'petrol fuel tank capacity'):
+        return 'Petrol Fuel Tank Capacity'
+    if nl in ('petrol mileage (arai)', 'petrol mileage arai'):
+        return 'Petrol Mileage ARAI'
 
-    # 2. Sunroof
-    if nl in ('sun roof', 'sunroof', 'voice assisted sunroof', 'electric sunroof', 'single pane sunroof'):
-        return 'Electric Sunroof'
-
-    # 3. Vision & Cameras
-    if nl in ('rear view camera', 'rear camera', 'rear parking camera', 'reverse camera'):
-        return 'Rear Parking Camera'
-    if nl in ('360 view camera', '360 camera', '360-degree camera', '360-degree surround camera', 'surround view camera'):
-        return '360 View Camera'
-
-    # 4. Seating & Ergonomics
-    if nl in ('adjustable seats', 'height adjustable driver seat', 'driver seat adjustment', 'height adjustable front seat'):
-        return 'Height Adjustable Driver Seat'
-    if nl in ('ventilated front seats', 'ventilated seats', 'ventilated front seat'):
-        return 'Ventilated Front Seats'
-    if nl in ('rear seat headrest', 'rear headrest'):
-        return 'Rear Seat Headrest'
-    if nl in ('adjustable headrest', 'front headrest'):
-        return 'Adjustable Headrest'
-
-    # 5. Mirrors & Visibility
-    if nl in ('outside rear view mirror (orvm)', 'outside rear view mirror', 'passenger side rear view mirror', 'orvm'):
-        return 'Outside Rear View Mirror (ORVM)'
-    if nl in ('rear window defogger', 'rear defogger'):
-        return 'Rear Window Defogger'
-    if nl in ('rear window wiper', 'rear wiper', 'rear window washer', 'rear wiper and washer'):
-        return 'Rear Window Wiper'
-    if nl in ('fog lights - front', 'fog lights', 'led fog lamps', 'front fog lamps'):
-        return 'Front Fog Lamps'
-    if nl in ('adjustable headlamps', 'headlamp beam adjuster'):
-        return 'Adjustable Headlamps'
-
-    # 6. Steering & Climate & Windows
-    if nl in ('power windows', 'power window', 'anti-pinch power windows', 'power windows front & rear', 'power windows front only'):
-        return 'Power Windows'
-    if nl in ('adjustable steering', 'tilt steering', 'steering column', 'tilt & telescopic steering'):
-        return 'Adjustable Steering'
-    if nl in ('automatic climate control', 'auto climate control', 'climate control', 'automatic air conditioner'):
-        return 'Automatic Climate Control'
-
-    # 7. Infotainment & Connectivity
-    if nl in ('speakers', 'no. of speakers', 'speaker system'):
-        return 'Speakers'
-    if nl in ('touchscreen size', 'touchscreen', 'infotainment screen', 'infotainment system', 'touch screen'):
-        return 'Touchscreen Size'
-    if nl in ('wireless phone charging', 'wireless charger'):
-        return 'Wireless Phone Charging'
-    if nl in ('usb ports', 'usb charger', 'usb & auxiliary input', 'usb port'):
-        return 'USB Ports / Charging'
-    if nl in ('digital cluster', 'digital cluster size', 'digital instrument cluster'):
-        return 'Digital Cluster'
-    if nl in ('over the air (ota) updates', 'ota updates'):
-        return 'Over the Air (OTA) Updates'
-    if nl in ('apple carplay', 'apple car play'):
-        return 'Apple CarPlay'
-    if nl in ('android auto', 'android auto & apple carplay'):
-        return 'Android Auto'
-
-    # 8. Braking, Chassis & Safety
-    if nl in ('abs', 'anti-lock braking system', 'anti-lock braking system (abs)', 'anti lock braking system'):
-        return 'Anti-lock Braking System (ABS)'
-    if nl in ('ebd', 'electronic brakeforce distribution (ebd)', 'electronic brakeforce distribution'):
-        return 'Electronic Brakeforce Distribution (EBD)'
-    if nl in ('tpms', 'tyre pressure monitoring system (tpms)', 'tyre pressure monitor'):
-        return 'Tyre Pressure Monitoring System (TPMS)'
-    if nl in ('esc', 'electronic stability control (esc)', 'electronic stability control', 'vehicle stability control system'):
-        return 'Electronic Stability Control (ESC)'
-    if nl in ('brake assist', 'electronic brake assist (eba)'):
-        return 'Brake Assist'
-    if nl in ('keyless entry', 'smart keyless entry', 'smart key band', 'push button start / keyless entry'):
-        return 'KeyLess Entry'
-    if nl in ('trunk opener', 'remote trunk opener', 'boot opener', 'power boot'):
-        return 'Boot / Trunk Opener'
+    return n
 
     return n
 
