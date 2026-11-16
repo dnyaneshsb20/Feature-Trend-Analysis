@@ -830,7 +830,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               </div>
               <div className="text-2xl font-bold text-emerald-700">{postureStats.leads}</div>
               <p className="text-[11px] text-emerald-600 mt-0.5">
-                Tata leads peers by $\ge 5\%$
+                Tata leads peers by ≥ 5%
               </p>
             </button>
 
@@ -849,7 +849,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               </div>
               <div className="text-2xl font-bold text-rose-700">{postureStats.gaps}</div>
               <p className="text-[11px] text-rose-600 mt-0.5">
-                Peers lead Tata by $\ge 5\%$
+                Peers lead Tata by ≥ 5%
               </p>
             </button>
 
