@@ -1,0 +1,18 @@
+// src/components/BrandIntelligence.ts
+import axios from "axios";
+
+// Default API Base URL (Can be changed or overridden via Vite proxy)
+export const BASE_URL: string = "http://127.0.0.1:8000";
+
+// High-speed in-memory cache for API calls to make UI switches instant
+const apiCache = new Map<string, any>();
+
+export async function cachedPost<T = any>(url: string, data?: any): Promise<{ data: T }> {
+  const key = `${url}::${JSON.stringify(data || {})}`;
+  if (apiCache.has(key)) {
+    return { data: apiCache.get(key) };
+  }
+  const response = await axios.post<T>(url, data);
+  apiCache.set(key, response.data);
+  return response;
+}
