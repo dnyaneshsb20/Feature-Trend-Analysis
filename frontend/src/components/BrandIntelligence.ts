@@ -1,8 +1,13 @@
 // src/components/BrandIntelligence.ts
 import axios from "axios";
 
-// Default API Base URL (Can be changed or overridden via Vite proxy)
-export const BASE_URL: string = "http://127.0.0.1:8000";
+// ============================================================================
+// API BASE URL CONFIGURATION
+// Switch between hosted and local by commenting / uncommenting one line below:
+// ============================================================================
+export const BASE_URL: string = "https://feature-trend-analysis.onrender.com"; // Hosted Backend (Render)
+// export const BASE_URL: string = "http://127.0.0.1:8000"; // Local Backend
+// ============================================================================
 
 // High-speed in-memory cache for API calls to make UI switches instant
 const apiCache = new Map<string, any>();
