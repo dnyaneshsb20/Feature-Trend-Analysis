@@ -968,12 +968,12 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             </div>
 
             {/* Table Container */}
-            <div className="overflow-x-auto rounded-lg border border-slate-200 max-h-[500px]">
+            <div className="overflow-auto rounded-lg border border-slate-200 max-h-[500px] relative">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-10 text-slate-600 font-bold">
+                <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-20 text-slate-600 font-bold">
                   <tr>
                     <th
-                      className="py-2 px-2.5 cursor-pointer hover:bg-slate-100 transition-colors"
+                      className="sticky top-0 left-0 z-30 bg-slate-100 py-2 px-2.5 cursor-pointer hover:bg-slate-200 transition-colors border-r border-b border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] min-w-[200px]"
                       onClick={() => handleSort("feature_name")}
                     >
                       Feature Name {tableSortField === "feature_name" && (tableSortAsc ? "↑" : "↓")}
@@ -1027,8 +1027,8 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {filteredFeatures.map((f) => (
-                    <tr key={f.feature_name} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-2 px-2.5 font-semibold text-slate-900">
+                    <tr key={f.feature_name} className="hover:bg-slate-50/80 transition-colors group">
+                      <td className="sticky left-0 z-10 py-2 px-2.5 font-semibold text-slate-900 bg-white group-hover:bg-slate-50 border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] min-w-[200px]">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{f.feature_name}</span>
                           {f.spec_value && (

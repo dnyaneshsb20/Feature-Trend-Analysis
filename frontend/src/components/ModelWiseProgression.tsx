@@ -21,6 +21,10 @@ import {
   ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
+  Cell,
+  ReferenceLine,
   CartesianGrid,
   XAxis,
   YAxis,
@@ -169,6 +173,76 @@ interface CompetitivePostureItem {
   tier?: string;
 }
 
+interface ModelSpecSummary {
+  power?: string | null;
+  max_power_num?: number | null;
+  torque?: string | null;
+  max_torque_num?: number | null;
+  displacement?: string | null;
+  ground_clearance?: string | null;
+  ground_clearance_num?: number | null;
+  boot_space?: string | null;
+  boot_space_num?: number | null;
+  wheelbase?: string | null;
+  wheelbase_num?: number | null;
+  length?: string | null;
+  width?: string | null;
+  height?: string | null;
+  dimensions?: string | null;
+  tyre_sizes?: string[];
+  cylinders?: string | null;
+  gearbox?: string[];
+  gen_label?: string;
+  year_range?: string;
+  variant_count?: number;
+  model_name?: string;
+  company_name?: string;
+  is_target?: boolean;
+}
+
+interface SpecChartPoint {
+  model: string;
+  company: string;
+  value: number;
+  is_target: boolean;
+  display: string;
+}
+
+interface SpecItem {
+  spec_key: string;
+  spec_name: string;
+  category: string;
+  unit: string;
+  higher_is_better: boolean | null;
+  tata_value: string;
+  tata_num: number | null;
+  peer_avg: string;
+  peer_avg_num: number | null;
+  delta_vs_peer: string;
+  delta_pct: string;
+  delta_num: number | null;
+  competitive_status: "lead" | "gap" | "parity";
+  gen_values?: { [genLabel: string]: string };
+  competitor_values?: { [rivalName: string]: string };
+  chart_data?: SpecChartPoint[];
+}
+
+interface SpecStats {
+  total: number;
+  leads: number;
+  gaps: number;
+  parity: number;
+}
+
+interface ModelSpecifications {
+  current_specs?: ModelSpecSummary;
+  gen_evolution?: ModelSpecSummary[];
+  competitor_benchmarks?: ModelSpecSummary[];
+  spec_items?: SpecItem[];
+  spec_stats?: SpecStats;
+  competitors?: CompetitorMeta[];
+}
+
 interface ModelProgressionResponse {
   mode: string;
   model_name: string;
@@ -181,6 +255,7 @@ interface ModelProgressionResponse {
   active_years: (string | number)[];
   total_variants: number;
   available_categories?: string[];
+  specifications?: ModelSpecifications;
   competitors?: CompetitorMeta[];
   timeline_years?: number[];
   tata_leads?: CompetitivePostureItem[];
@@ -223,16 +298,30 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   // Competitive filter state: 'all' | 'leads' | 'gaps' | 'parity'
   const [postureFilter, setPostureFilter] = useState<"all" | "leads" | "gaps" | "parity">("all");
 
+  // View mode switcher: 'features' (Consumer Feature Trends) vs 'specs' (Technical Specifications)
+  const [subTab, setSubTab] = useState<"features" | "specs">("features");
+
   // Progression Data State
   const [data, setData] = useState<ModelProgressionResponse | null>(null);
   const [modelOverview, setModelOverview] = useState<ModelProgressionResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
 
-  // Table Filtering & Sorting
+  // Technical Specifications Data (available on model selection or full load)
+  const activeSpecs = data?.specifications || modelOverview?.specifications;
+
+  // Table Filtering & Sorting (Consumer Features)
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortField, setSortField] = useState<string>("delta_vs_peer_avg");
   const [sortAsc, setSortAsc] = useState<boolean>(false);
+
+  // Technical Specifications Tab State
+  const [specCategoryFilter, setSpecCategoryFilter] = useState<string>("");
+  const [specPostureFilter, setSpecPostureFilter] = useState<"all" | "leads" | "gaps" | "parity">("all");
+  const [selectedSpecKey, setSelectedSpecKey] = useState<string>("ground_clearance");
+  const [specSearchQuery, setSpecSearchQuery] = useState<string>("");
+  const [specSortField, setSpecSortField] = useState<string>("delta_num");
+  const [specSortAsc, setSpecSortAsc] = useState<boolean>(false);
 
   // Active Categories based on vehicle type
   const categories = useMemo(() => {
@@ -290,6 +379,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     setSelectedCategory("");
     setSelectedFeature("");
     setPostureFilter("all");
+    setSpecCategoryFilter("");
+    setSpecPostureFilter("all");
+    setSelectedSpecKey("ground_clearance");
+    setSpecSearchQuery("");
   }, [vehicleType]);
 
   // 2. Fetch Model Overview for Generation Timeline whenever model changes
@@ -518,9 +611,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
         if (exactPt) {
           row[`series_${sIdx}`] = exactPt.rate;
         } else {
-          // Carry forward latest prior rate or 0
+          // Carry forward latest prior rate only if model was already launched; null before launch
           const pastPts = series.data.filter((d) => d.year <= yr);
-          row[`series_${sIdx}`] = pastPts.length > 0 ? pastPts[pastPts.length - 1].rate : 0;
+          row[`series_${sIdx}`] = pastPts.length > 0 ? pastPts[pastPts.length - 1].rate : null;
         }
       });
       return row;
@@ -567,6 +660,112 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     }
   };
 
+  // --- Technical Specifications Data & Memos ---
+  const specItems: SpecItem[] = useMemo(() => {
+    return activeSpecs?.spec_items || [];
+  }, [activeSpecs?.spec_items]);
+
+  const specStats: SpecStats = useMemo(() => {
+    if (activeSpecs?.spec_stats) return activeSpecs.spec_stats;
+    return {
+      total: specItems.length,
+      leads: specItems.filter((s) => s.competitive_status === "lead").length,
+      gaps: specItems.filter((s) => s.competitive_status === "gap").length,
+      parity: specItems.filter((s) => s.competitive_status === "parity").length
+    };
+  }, [activeSpecs?.spec_stats, specItems]);
+
+  const specCompetitorsList = useMemo(() => {
+    if (activeSpecs?.competitors && activeSpecs.competitors.length > 0) {
+      return activeSpecs.competitors;
+    }
+    return competitorsList;
+  }, [activeSpecs?.competitors, competitorsList]);
+
+  const specCategories = useMemo(() => {
+    const set = new Set<string>();
+    specItems.forEach((s) => {
+      if (s.category) set.add(s.category);
+    });
+    return Array.from(set);
+  }, [specItems]);
+
+  const filteredSpecs = useMemo(() => {
+    let list = specItems.filter((item) => {
+      // 1. Category filter
+      if (specCategoryFilter && item.category !== specCategoryFilter) {
+        return false;
+      }
+
+      // 2. Posture filter
+      if (specPostureFilter === "leads" && item.competitive_status !== "lead") return false;
+      if (specPostureFilter === "gaps" && item.competitive_status !== "gap") return false;
+      if (specPostureFilter === "parity" && item.competitive_status !== "parity") return false;
+
+      // 3. Search query filter
+      if (specSearchQuery.trim()) {
+        const q = specSearchQuery.toLowerCase().trim();
+        const matchName = item.spec_name.toLowerCase().includes(q);
+        const matchCat = item.category.toLowerCase().includes(q);
+        const matchTata = item.tata_value.toLowerCase().includes(q);
+        const matchRivals = Object.values(item.competitor_values || {}).some((v) =>
+          v.toLowerCase().includes(q)
+        );
+        if (!matchName && !matchCat && !matchTata && !matchRivals) return false;
+      }
+      return true;
+    });
+
+    // 4. Sorting
+    list.sort((a, b) => {
+      let aVal: any = 0;
+      let bVal: any = 0;
+
+      if (specSortField === "spec_name") {
+        return specSortAsc
+          ? a.spec_name.localeCompare(b.spec_name)
+          : b.spec_name.localeCompare(a.spec_name);
+      } else if (specSortField === "category") {
+        return specSortAsc
+          ? a.category.localeCompare(b.category)
+          : b.category.localeCompare(a.category);
+      } else if (specSortField === "delta_num") {
+        aVal = a.delta_num ?? (a.competitive_status === "lead" ? 9999 : a.competitive_status === "gap" ? -9999 : 0);
+        bVal = b.delta_num ?? (b.competitive_status === "lead" ? 9999 : b.competitive_status === "gap" ? -9999 : 0);
+      } else if (specSortField === "tata_num") {
+        aVal = a.tata_num ?? 0;
+        bVal = b.tata_num ?? 0;
+      } else if (specSortField === "peer_avg_num") {
+        aVal = a.peer_avg_num ?? 0;
+        bVal = b.peer_avg_num ?? 0;
+      }
+
+      if (typeof aVal === "string") {
+        return specSortAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+      }
+      return specSortAsc ? (aVal ?? 0) - (bVal ?? 0) : (bVal ?? 0) - (aVal ?? 0);
+    });
+
+    return list;
+  }, [specItems, specCategoryFilter, specPostureFilter, specSearchQuery, specSortField, specSortAsc]);
+
+  const selectedSpec = useMemo(() => {
+    if (selectedSpecKey) {
+      const found = specItems.find((s) => s.spec_key === selectedSpecKey);
+      if (found) return found;
+    }
+    return specItems.find((s) => s.spec_key === "ground_clearance") || specItems[0] || null;
+  }, [specItems, selectedSpecKey]);
+
+  const handleSpecSort = (field: string) => {
+    if (specSortField === field) {
+      setSpecSortAsc(!specSortAsc);
+    } else {
+      setSpecSortField(field);
+      setSpecSortAsc(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* 1. SELECTION BAR (THREE CLEAN DROPDOWNS) */}
@@ -608,71 +807,154 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           </select>
         </div>
 
-        {/* Dropdown 2: Feature Category */}
+        {/* Dropdown 2: Feature Category OR Specification Category */}
         <div className="flex-1 min-w-[140px]">
           <label className="flex items-center gap-1 text-[12px] font-semibold text-[#555] mb-1 uppercase tracking-[0.5px]">
             <Layers className="text-[14px] text-blue-600" />
-            Select Category
+            {subTab === "features" ? "Select Category" : "Specification Category"}
           </label>
-          <select
-            className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value);
-              setSelectedFeature("");
-            }}
-            disabled={modelsLoading || !selectedModel}
-          >
-            {!selectedModel ? (
-              <option value="">Select first the model</option>
-            ) : categories.length === 0 ? (
-              <option>No categories available</option>
-            ) : (
-              <>
-                <option value="">Choose a category</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
+          {subTab === "features" ? (
+            <select
+              className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setSelectedFeature("");
+              }}
+              disabled={modelsLoading || !selectedModel}
+            >
+              {!selectedModel ? (
+                <option value="">Select first the model</option>
+              ) : categories.length === 0 ? (
+                <option>No categories available</option>
+              ) : (
+                <>
+                  <option value="">Choose a category</option>
+                  {categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          ) : (
+            <select
+              className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
+              value={specCategoryFilter}
+              onChange={(e) => setSpecCategoryFilter(e.target.value)}
+              disabled={!selectedModel}
+            >
+              {!selectedModel ? (
+                <option value="">Select first the model</option>
+              ) : (
+                <>
+                  <option value="">All Metric Categories (Overview)</option>
+                  {specCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          )}
         </div>
 
-        {/* Dropdown 3: Feature Focus (Optional) */}
+        {/* Dropdown 3: Feature Focus OR Specification Focus */}
         <div className="flex-1 min-w-[140px]">
           <label className="flex items-center gap-1 text-[12px] font-semibold text-[#555] mb-1 uppercase tracking-[0.5px]">
             <SlidersHorizontal className="text-[14px] text-blue-600" />
-            Feature Focus <span className="text-[10px] text-gray-400 font-normal lowercase">(optional)</span>
+            {subTab === "features" ? "Feature Focus" : "Specification Focus"} <span className="text-[10px] text-gray-400 font-normal lowercase">(optional)</span>
           </label>
-          <select
-            className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
-            value={selectedFeature}
-            onChange={(e) => setSelectedFeature(e.target.value)}
-            disabled={loading || !selectedModel || !selectedCategory || availableFeatures.length === 0}
-          >
-            {loading ? (
-              <option>Loading features...</option>
-            ) : !selectedModel ? (
-              <option value="">Select first the model</option>
-            ) : !selectedCategory ? (
-              <option value="">Select first the category</option>
-            ) : availableFeatures.length === 0 ? (
-              <option>No features available</option>
-            ) : (
-              <>
-                <option value="">All Features (Feature Trends Overview)</option>
-                {availableFeatures.map((fName) => (
-                  <option key={fName} value={fName}>
-                    {fName}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
+          {subTab === "features" ? (
+            <select
+              className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
+              value={selectedFeature}
+              onChange={(e) => setSelectedFeature(e.target.value)}
+              disabled={loading || !selectedModel || !selectedCategory || availableFeatures.length === 0}
+            >
+              {loading ? (
+                <option>Loading features...</option>
+              ) : !selectedModel ? (
+                <option value="">Select first the model</option>
+              ) : !selectedCategory ? (
+                <option value="">Select first the category</option>
+              ) : availableFeatures.length === 0 ? (
+                <option>No features available</option>
+              ) : (
+                <>
+                  <option value="">All Features (Feature Trends Overview)</option>
+                  {availableFeatures.map((fName) => (
+                    <option key={fName} value={fName}>
+                      {fName}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          ) : (
+            <select
+              className="w-full p-[7px_10px] text-[13px] border border-[#e0e0e0] rounded-[8px] bg-white cursor-pointer transition-all duration-300 hover:border-blue-500 focus:outline-none focus:border-blue-500 focus:shadow-[0_0_0_2px_rgba(59,130,246,0.1)] disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-[#f1f5f9]"
+              value={selectedSpecKey}
+              onChange={(e) => setSelectedSpecKey(e.target.value)}
+              disabled={!selectedModel || specItems.length === 0}
+            >
+              {!selectedModel ? (
+                <option value="">Select first the model</option>
+              ) : specItems.length === 0 ? (
+                <option>No specifications available</option>
+              ) : (
+                <>
+                  {specItems.map((s) => (
+                    <option key={s.spec_key} value={s.spec_key}>
+                      {s.spec_name} ({s.tata_value})
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          )}
         </div>
       </div>
+
+      {/* SUB-NAVIGATION TOGGLE: Consumer Features vs Technical Specifications */}
+      {selectedModel && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider ml-1">Analysis Mode:</span>
+            <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
+              <button
+                onClick={() => setSubTab("features")}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  subTab === "features"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                Consumer Feature Trends
+              </button>
+              <button
+                onClick={() => setSubTab("specs")}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  subTab === "specs"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Technical Specs & Benchmarks
+              </button>
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-500 hidden sm:block">
+            {subTab === "features"
+              ? "Equipment adoption S-curves, trim democratization & competitor postures"
+              : "Engine outputs, tyre sizes across trims, dimensions & competitor benchmarks"}
+          </div>
+        </div>
+      )}
 
       {/* 2. GENERATIONAL EVOLUTION TIMELINE BANNER */}
       {selectedModel && activeGenerations.length > 0 && (
@@ -753,7 +1035,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       )}
 
       {/* 4. PLACEHOLDER MESSAGE: MODEL SELECTED BUT NO CATEGORY SELECTED */}
-      {selectedModel && !selectedCategory && (
+      {subTab === "features" && selectedModel && !selectedCategory && (
         <div className="bg-white rounded-xl border border-slate-200 p-8 shadow-2xs text-center space-y-3">
           <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto border border-blue-100 shadow-2xs">
             <Layers className="w-6 h-6" />
@@ -792,7 +1074,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       )}
 
       {/* 5. MAIN CONTENT: CHARTS AND COMPETITIVE MATRIX */}
-      {!loading && !error && selectedCategory && data && Array.isArray(data.generations) && data.generations.length > 0 && (
+      {subTab === "features" && !loading && !error && selectedCategory && data && Array.isArray(data.generations) && data.generations.length > 0 && (
         <>
           {/* A. EXECUTIVE COMPETITIVE SCORECARD */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -939,6 +1221,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           const sIdx = parseInt(String(name).replace("series_", ""), 10);
                           const series = selectedFeatureObj.timeline_series?.[sIdx];
                           const label = series ? `${series.name} (${series.company})` : name;
+                          if (val === null || val === undefined) {
+                            return ["Not Launched (Pre-Market Entry)", label];
+                          }
                           return [`${val}% Equipped`, label];
                         }}
                         labelFormatter={(label) => `Year: ${label}`}
@@ -967,6 +1252,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           type="monotone"
                           dataKey={`series_${idx}`}
                           name={`series_${idx}`}
+                          connectNulls={false}
                           stroke={series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(idx + 1) % LINE_COLORS.length]}
                           strokeWidth={series.is_oem ? 3.5 : 2}
                           strokeDasharray={series.is_oem ? undefined : "4 2"}
@@ -1103,12 +1389,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             </div>
 
             {/* Table Container */}
-            <div className="overflow-x-auto rounded-lg border border-slate-200 max-h-[550px]">
+            <div className="overflow-auto rounded-lg border border-slate-200 max-h-[550px] relative">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-10 text-slate-600 font-bold">
+                <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-20 text-slate-600 font-bold">
                   <tr>
                     <th
-                      className="py-2.5 px-3 cursor-pointer hover:bg-slate-100 transition-colors min-w-[200px]"
+                      className="sticky top-0 left-0 z-30 bg-slate-100 py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors min-w-[200px] border-r border-b border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"
                       onClick={() => handleSort("feature_name")}
                     >
                       Feature {sortField === "feature_name" && (sortAsc ? "↑" : "↓")}
@@ -1173,14 +1459,18 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         <tr
                           key={f.feature_name}
                           onClick={() => setSelectedFeature(f.feature_name)}
-                          className={`cursor-pointer transition-colors ${
+                          className={`cursor-pointer transition-colors group ${
                             isSelected
-                              ? "bg-blue-50/70 border-l-4 border-l-blue-600 font-semibold"
+                              ? "bg-blue-50/70 font-semibold"
                               : "hover:bg-slate-50/80"
                           }`}
                         >
                           {/* Feature Name & Spec */}
-                          <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${
+                            isSelected
+                              ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
+                              : "bg-white group-hover:bg-slate-50 text-slate-900"
+                          }`}>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{f.feature_name}</span>
                               {f.spec_value && (
@@ -1310,6 +1600,421 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             </div>
           </div>
         </>
+      )}
+
+      {/* 6. TECHNICAL SPECIFICATIONS & BENCHMARKS DASHBOARD */}
+      {subTab === "specs" && selectedModel && (
+        <div className="space-y-4 animate-fadeIn">
+          {/* A. EXECUTIVE SPECIFICATIONS SCORECARD */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* All Specifications */}
+            <button
+              onClick={() => setSpecPostureFilter("all")}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                specPostureFilter === "all"
+                  ? "bg-blue-50/80 border-blue-500 shadow-xs ring-1 ring-blue-500"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span className="font-semibold uppercase tracking-wider text-[11px]">All Specifications</span>
+                <SlidersHorizontal className="w-4 h-4 text-blue-600" />
+              </div>
+              <div className="text-2xl font-bold text-slate-900">{specStats.total}</div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {specCategoryFilter ? `Filtered in ${specCategoryFilter}` : "Analyzed across vehicle engineering metrics"}
+              </p>
+            </button>
+
+            {/* Tata Advantage */}
+            <button
+              onClick={() => setSpecPostureFilter("leads")}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                specPostureFilter === "leads"
+                  ? "bg-emerald-50/80 border-emerald-500 shadow-xs ring-1 ring-emerald-500"
+                  : "bg-white border-slate-200 hover:border-emerald-300"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span className="font-semibold uppercase tracking-wider text-[11px] text-emerald-700">Tata Advantage</span>
+                <Award className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="text-2xl font-bold text-emerald-700">{specStats.leads}</div>
+              <p className="text-[11px] text-emerald-600 mt-0.5">
+                Tata leads peers by ≥ 2%
+              </p>
+            </button>
+
+            {/* Competitive Gaps */}
+            <button
+              onClick={() => setSpecPostureFilter("gaps")}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                specPostureFilter === "gaps"
+                  ? "bg-rose-50/80 border-rose-500 shadow-xs ring-1 ring-rose-500"
+                  : "bg-white border-slate-200 hover:border-rose-300"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span className="font-semibold uppercase tracking-wider text-[11px] text-rose-700">Competitive Gaps</span>
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+              </div>
+              <div className="text-2xl font-bold text-rose-700">{specStats.gaps}</div>
+              <p className="text-[11px] text-rose-600 mt-0.5">
+                Peers lead Tata by ≥ 2%
+              </p>
+            </button>
+
+            {/* Competitive Parity */}
+            <button
+              onClick={() => setSpecPostureFilter("parity")}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                specPostureFilter === "parity"
+                  ? "bg-slate-100 border-slate-400 shadow-xs ring-1 ring-slate-400"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-700">Competitive Parity</span>
+                <CheckCircle2 className="w-4 h-4 text-slate-600" />
+              </div>
+              <div className="text-2xl font-bold text-slate-800">{specStats.parity}</div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Standard baseline or equal benchmark
+              </p>
+            </button>
+          </div>
+
+          {/* B. GRAPH CARD: SPECIFICATION BENCHMARK BAR CHART */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-blue-600" />
+                  Head-to-Head Specification Benchmark: {selectedSpec?.spec_name || "Vehicle Specification"}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Benchmarking Tata {data?.model_name || selectedModel} against direct segment competitors ({specCompetitorsList.map((c) => c.model_name).join(", ")}) with peer average baseline. Click any row below to switch metrics.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {selectedSpecKey && (
+                  <button
+                    onClick={() => setSelectedSpecKey("ground_clearance")}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-300 px-2.5 py-1 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer"
+                    title="Reset to Ground Clearance benchmark"
+                  >
+                    <RefreshCw className="w-3 h-3 text-blue-600" />
+                    Reset to Ground Clearance
+                  </button>
+                )}
+                {selectedSpec?.category && (
+                  <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded w-fit">
+                    {selectedSpec.category}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="w-full h-80 mt-1">
+              {selectedSpec && selectedSpec.chart_data && selectedSpec.chart_data.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={300}>
+                  <BarChart
+                    data={selectedSpec.chart_data}
+                    margin={{ top: 20, right: 30, left: 10, bottom: 25 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                    <XAxis
+                      dataKey="model"
+                      stroke="#94a3b8"
+                      fontSize={11}
+                      tickLine={false}
+                      interval={0}
+                    />
+                    <YAxis
+                      stroke="#94a3b8"
+                      fontSize={11}
+                      width={52}
+                      tickFormatter={(v) => `${v}`}
+                      unit={selectedSpec.unit !== "profile" ? ` ${selectedSpec.unit}` : ""}
+                    />
+                    <Tooltip
+                      formatter={(val: any, name: any, item: any) => [
+                        `${val} ${selectedSpec.unit}`,
+                        item?.payload?.company ? `${item.payload.model} (${item.payload.company})` : item?.payload?.model
+                      ]}
+                      contentStyle={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "8px",
+                        border: "1px solid #e2e8f0",
+                        fontSize: "11px"
+                      }}
+                    />
+                    {selectedSpec.peer_avg_num !== null && selectedSpec.peer_avg_num !== undefined && (
+                      <ReferenceLine
+                        y={selectedSpec.peer_avg_num}
+                        stroke="#e11d48"
+                        strokeDasharray="4 4"
+                        label={{
+                          value: `Peer Avg: ${selectedSpec.peer_avg_num} ${selectedSpec.unit}`,
+                          position: "top",
+                          fill: "#e11d48",
+                          fontSize: 11,
+                          fontWeight: 600
+                        }}
+                      />
+                    )}
+                    <Bar
+                      dataKey="value"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={55}
+                    >
+                      {selectedSpec.chart_data.map((entry, index) => (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={entry.is_target ? "#2563eb" : LINE_COLORS[(index + 1) % LINE_COLORS.length]}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-center text-slate-500">
+                  <p className="text-sm font-semibold text-slate-700">Textual Specification: {selectedSpec?.spec_name}</p>
+                  <p className="text-xs">Detailed variant fitment and profile specs are listed in the comparison table below.</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* C. HEAD-TO-HEAD SPECIFICATION MATRIX TABLE */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-blue-600" />
+                    Tata {data?.model_name || selectedModel} vs Competitors — Technical Specifications Matrix ({filteredSpecs.length} Specification{filteredSpecs.length === 1 ? "" : "s"})
+                  </h3>
+                  {selectedSpecKey && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-300 px-2 py-0.5 rounded-full">
+                      Focused: {selectedSpec?.spec_name}
+                      <button
+                        onClick={() => setSelectedSpecKey("")}
+                        className="ml-0.5 text-blue-600 hover:text-blue-950 font-bold cursor-pointer"
+                        title="Show all specifications"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500">
+                  Head-to-head benchmarking of vehicle engineering specifications, dimensions, and powertrain metrics. Click any row to view its comparison chart above.
+                </p>
+              </div>
+
+              {/* Search Bar */}
+              <div className="relative min-w-[210px]">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search specification..."
+                  value={specSearchQuery}
+                  onChange={(e) => setSpecSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Table Container */}
+            <div className="overflow-auto rounded-lg border border-slate-200 max-h-[550px] relative">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 z-20 text-slate-600 font-bold">
+                  <tr>
+                    <th
+                      className="sticky top-0 left-0 z-30 bg-slate-100 py-2.5 px-3 cursor-pointer hover:bg-slate-200 transition-colors min-w-[190px] border-r border-b border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"
+                      onClick={() => handleSpecSort("spec_name")}
+                    >
+                      Specification Metric {specSortField === "spec_name" && (specSortAsc ? "↑" : "↓")}
+                    </th>
+
+                    <th className="py-2.5 px-2 text-center min-w-[130px]">Category</th>
+
+                    {/* TATA MODEL CURRENT SPEC */}
+                    <th
+                      className="py-2.5 px-2 text-center cursor-pointer hover:bg-blue-50 transition-colors min-w-[110px] bg-blue-50/50 text-blue-900 border-x border-blue-200"
+                      onClick={() => handleSpecSort("tata_num")}
+                    >
+                      Tata {data?.model_name || selectedModel} {specSortField === "tata_num" && (specSortAsc ? "↑" : "↓")}
+                    </th>
+
+                    {/* COMPETITOR COLUMNS */}
+                    {specCompetitorsList.map((comp) => (
+                      <th
+                        key={comp.model_name}
+                        className="py-2.5 px-2 text-center min-w-[85px]"
+                        title={`${comp.model_name} (${comp.company_name})`}
+                      >
+                        {comp.model_name}
+                      </th>
+                    ))}
+
+                    {/* PEER BENCHMARK AVERAGE */}
+                    <th
+                      className="py-2.5 px-2 text-center cursor-pointer hover:bg-slate-100 transition-colors min-w-[90px]"
+                      onClick={() => handleSpecSort("peer_avg_num")}
+                    >
+                      Peer Avg {specSortField === "peer_avg_num" && (specSortAsc ? "↑" : "↓")}
+                    </th>
+
+                    {/* NET COMPETITIVE ADVANTAGE (DELTA) */}
+                    <th
+                      className="py-2.5 px-2 text-center cursor-pointer hover:bg-slate-100 transition-colors min-w-[125px]"
+                      onClick={() => handleSpecSort("delta_num")}
+                    >
+                      Advantage (Δ) {specSortField === "delta_num" && (specSortAsc ? "↑" : "↓")}
+                    </th>
+
+                    {/* GENERATIONAL EVOLUTION */}
+                    <th className="py-2.5 px-2 text-center min-w-[200px]">
+                      Generational Evolution
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredSpecs.length > 0 ? (
+                    filteredSpecs.map((s) => {
+                      const isSelected = selectedSpec?.spec_key === s.spec_key;
+
+                      return (
+                        <tr
+                          key={s.spec_key}
+                          onClick={() => setSelectedSpecKey(s.spec_key)}
+                          className={`cursor-pointer transition-colors group ${
+                            isSelected
+                              ? "bg-blue-50/70 font-semibold"
+                              : "hover:bg-slate-50/80"
+                          }`}
+                        >
+                          {/* Metric Name */}
+                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${
+                            isSelected
+                              ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
+                              : "bg-white group-hover:bg-slate-50 text-slate-900"
+                          }`}>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>{s.spec_name}</span>
+                              {s.unit && s.unit !== "profile" && (
+                                <span className="text-[10px] font-normal text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                                  {s.unit}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Category */}
+                          <td className="py-2 px-2 text-center whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold border bg-slate-100 text-slate-700 border-slate-300">
+                              {s.category}
+                            </span>
+                          </td>
+
+                          {/* Tata Current Value */}
+                          <td className="py-2.5 px-2 text-center bg-blue-50/40 border-x border-blue-100 whitespace-nowrap">
+                            <span className="inline-block px-2 py-0.5 rounded font-bold text-xs text-blue-900 bg-blue-100/80 border border-blue-200">
+                              {s.tata_value}
+                            </span>
+                          </td>
+
+                          {/* Competitor Columns */}
+                          {specCompetitorsList.map((comp) => {
+                            const val = s.competitor_values?.[comp.model_name];
+                            return (
+                              <td key={comp.model_name} className="py-2.5 px-2 text-center whitespace-nowrap">
+                                {val ? (
+                                  <span className="inline-block px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-800">
+                                    {val}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 font-medium">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
+
+                          {/* Peer Average */}
+                          <td className="py-2.5 px-2 text-center font-medium text-slate-700 whitespace-nowrap">
+                            {s.peer_avg}
+                          </td>
+
+                          {/* Net Advantage Delta */}
+                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
+                                s.competitive_status === "lead"
+                                  ? "text-emerald-700 bg-emerald-50 border border-emerald-300"
+                                  : s.competitive_status === "gap"
+                                  ? "text-rose-700 bg-rose-50 border border-rose-300"
+                                  : "text-slate-600 bg-slate-100 border border-slate-300"
+                              }`}
+                            >
+                              {s.competitive_status === "lead" ? (
+                                <>
+                                  <TrendingUp className="w-3 h-3 text-emerald-600" />
+                                  {s.delta_vs_peer} ({s.delta_pct})
+                                </>
+                              ) : s.competitive_status === "gap" ? (
+                                <>
+                                  <TrendingDown className="w-3 h-3 text-rose-600" />
+                                  {s.delta_vs_peer} ({s.delta_pct})
+                                </>
+                              ) : (
+                                <>
+                                  <Minus className="w-3 h-3 text-slate-400" />
+                                  Parity
+                                </>
+                              )}
+                            </span>
+                          </td>
+
+                          {/* Generational Evolution */}
+                          <td className="py-2.5 px-2 text-center">
+                            <div className="flex items-center gap-1 flex-wrap justify-center text-[11px]">
+                              {s.gen_values && Object.keys(s.gen_values).length > 0 ? (
+                                Object.entries(s.gen_values).map(([gLabel, gVal], gIdx, arr) => (
+                                  <React.Fragment key={gLabel}>
+                                    <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded text-slate-700 font-medium">
+                                      <span className="text-[9px] text-slate-400 font-semibold">{gLabel}:</span>
+                                      <span>{gVal}</span>
+                                    </span>
+                                    {gIdx < arr.length - 1 && <span className="text-slate-300 text-xs font-bold">→</span>}
+                                  </React.Fragment>
+                                ))
+                              ) : (
+                                <span className="text-slate-500 italic">{s.tata_value}</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={specCompetitorsList.length + 6}
+                        className="py-8 text-center text-slate-400 italic"
+                      >
+                        No specifications matched your filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
