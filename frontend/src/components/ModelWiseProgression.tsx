@@ -948,11 +948,11 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               </button>
             </div>
           </div>
-          <div className="text-[11px] text-slate-500 hidden sm:block">
+          {/* <div className="text-[11px] text-slate-500 hidden sm:block">
             {subTab === "features"
               ? "Equipment adoption S-curves, trim democratization & competitor postures"
               : "Engine outputs, tyre sizes across trims, dimensions & competitor benchmarks"}
-          </div>
+          </div> */}
         </div>
       )}
 
