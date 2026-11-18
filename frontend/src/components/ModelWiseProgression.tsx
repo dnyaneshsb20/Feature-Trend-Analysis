@@ -463,8 +463,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
         if (isMounted) {
           setError(
             err.response?.data?.message ||
-              err.message ||
-              "Network error loading model progression trends."
+            err.message ||
+            "Network error loading model progression trends."
           );
         }
       } finally {
@@ -920,39 +920,25 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
       {/* SUB-NAVIGATION TOGGLE: Consumer Features vs Technical Specifications */}
       {selectedModel && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider ml-1">Analysis Mode:</span>
-            <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
-              <button
-                onClick={() => setSubTab("features")}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                  subTab === "features"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Award className="w-3.5 h-3.5" />
-                Consumer Feature Trends
-              </button>
-              <button
-                onClick={() => setSubTab("specs")}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                  subTab === "specs"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Technical Specs & Benchmarks
-              </button>
-            </div>
-          </div>
-          {/* <div className="text-[11px] text-slate-500 hidden sm:block">
-            {subTab === "features"
-              ? "Equipment adoption S-curves, trim democratization & competitor postures"
-              : "Engine outputs, tyre sizes across trims, dimensions & competitor benchmarks"}
-          </div> */}
+        <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <button
+            onClick={() => setSubTab("features")}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "features"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+              }`}
+          >
+            Consumer Feature Trends
+          </button>
+          <button
+            onClick={() => setSubTab("specs")}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "specs"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+              }`}
+          >
+            Technical Specs & Benchmarks
+          </button>
         </div>
       )}
 
@@ -1081,11 +1067,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Total Features */}
             <button
               onClick={() => setPostureFilter("all")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                postureFilter === "all"
-                  ? "bg-blue-50/80 border-blue-500 shadow-xs ring-1 ring-blue-500"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${postureFilter === "all"
+                ? "bg-blue-50/80 border-blue-500 shadow-xs ring-1 ring-blue-500"
+                : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px]">All Features</span>
@@ -1100,11 +1085,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Tata Leadership Features */}
             <button
               onClick={() => setPostureFilter("leads")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                postureFilter === "leads"
-                  ? "bg-emerald-50/80 border-emerald-500 shadow-xs ring-1 ring-emerald-500"
-                  : "bg-white border-slate-200 hover:border-emerald-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${postureFilter === "leads"
+                ? "bg-emerald-50/80 border-emerald-500 shadow-xs ring-1 ring-emerald-500"
+                : "bg-white border-slate-200 hover:border-emerald-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-emerald-700">Tata Advantage</span>
@@ -1119,11 +1103,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Competitive Gaps */}
             <button
               onClick={() => setPostureFilter("gaps")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                postureFilter === "gaps"
-                  ? "bg-rose-50/80 border-rose-500 shadow-xs ring-1 ring-rose-500"
-                  : "bg-white border-slate-200 hover:border-rose-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${postureFilter === "gaps"
+                ? "bg-rose-50/80 border-rose-500 shadow-xs ring-1 ring-rose-500"
+                : "bg-white border-slate-200 hover:border-rose-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-rose-700">Competitive Gaps</span>
@@ -1138,11 +1121,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Parity & Standard Baseline */}
             <button
               onClick={() => setPostureFilter("parity")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                postureFilter === "parity"
-                  ? "bg-slate-100 border-slate-400 shadow-xs ring-1 ring-slate-400"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${postureFilter === "parity"
+                ? "bg-slate-100 border-slate-400 shadow-xs ring-1 ring-slate-400"
+                : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-700">Competitive Parity</span>
@@ -1459,18 +1441,16 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         <tr
                           key={f.feature_name}
                           onClick={() => setSelectedFeature(f.feature_name)}
-                          className={`cursor-pointer transition-colors group ${
-                            isSelected
-                              ? "bg-blue-50/70 font-semibold"
-                              : "hover:bg-slate-50/80"
-                          }`}
+                          className={`cursor-pointer transition-colors group ${isSelected
+                            ? "bg-blue-50/70 font-semibold"
+                            : "hover:bg-slate-50/80"
+                            }`}
                         >
                           {/* Feature Name & Spec */}
-                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${
-                            isSelected
-                              ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
-                              : "bg-white group-hover:bg-slate-50 text-slate-900"
-                          }`}>
+                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${isSelected
+                            ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
+                            : "bg-white group-hover:bg-slate-50 text-slate-900"
+                            }`}>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{f.feature_name}</span>
                               {f.spec_value && (
@@ -1484,34 +1464,32 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           {/* Classification Tier */}
                           <td className="py-2 px-2 text-center whitespace-nowrap">
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                                f.feature_tier === "standard" || f.is_baseline
-                                  ? "bg-slate-100 text-slate-700 border-slate-300"
-                                  : f.feature_tier === "differentiating"
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${f.feature_tier === "standard" || f.is_baseline
+                                ? "bg-slate-100 text-slate-700 border-slate-300"
+                                : f.feature_tier === "differentiating"
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-amber-50 text-amber-700 border-amber-200"
-                              }`}
+                                }`}
                             >
                               {f.feature_tier === "standard" || f.is_baseline
                                 ? "Standard"
                                 : f.feature_tier === "differentiating"
-                                ? "Differentiating"
-                                : "Emerging"}
+                                  ? "Differentiating"
+                                  : "Emerging"}
                             </span>
                           </td>
 
                           {/* Tata Model Current Rate */}
                           <td className="py-2 px-2 text-center bg-blue-50/40 border-x border-blue-100">
                             <span
-                              className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${
-                                f.rate_curr >= 80
-                                  ? "text-blue-800 bg-blue-100"
-                                  : f.rate_curr >= 40
+                              className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${f.rate_curr >= 80
+                                ? "text-blue-800 bg-blue-100"
+                                : f.rate_curr >= 40
                                   ? "text-blue-700 bg-blue-50"
                                   : f.rate_curr > 0
-                                  ? "text-slate-700 bg-slate-100"
-                                  : "text-slate-400"
-                              }`}
+                                    ? "text-slate-700 bg-slate-100"
+                                    : "text-slate-400"
+                                }`}
                             >
                               {f.rate_curr > 0 ? `${f.rate_curr.toFixed(1)}%` : "0.0%"}
                             </span>
@@ -1526,13 +1504,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                               <td key={comp.model_name} className="py-2 px-2 text-center">
                                 {rate !== undefined && rate > 0 ? (
                                   <span
-                                    className={`inline-block px-1.5 py-0.5 rounded font-semibold text-xs ${
-                                      rate >= 80
-                                        ? "text-slate-800 bg-slate-100"
-                                        : rate >= 40
+                                    className={`inline-block px-1.5 py-0.5 rounded font-semibold text-xs ${rate >= 80
+                                      ? "text-slate-800 bg-slate-100"
+                                      : rate >= 40
                                         ? "text-slate-700 bg-slate-50"
                                         : "text-slate-600 bg-slate-50"
-                                    }`}
+                                      }`}
                                   >
                                     {rate.toFixed(1)}%
                                   </span>
@@ -1551,13 +1528,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           {/* Net Advantage Delta */}
                           <td className="py-2 px-2 text-center whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-bold ${
-                                status === "lead"
-                                  ? "text-emerald-700 bg-emerald-50 border border-emerald-300"
-                                  : status === "lag"
+                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-bold ${status === "lead"
+                                ? "text-emerald-700 bg-emerald-50 border border-emerald-300"
+                                : status === "lag"
                                   ? "text-rose-700 bg-rose-50 border border-rose-300"
                                   : "text-slate-600 bg-slate-100 border border-slate-300"
-                              }`}
+                                }`}
                             >
                               {status === "lead" ? (
                                 <>
@@ -1610,11 +1586,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* All Specifications */}
             <button
               onClick={() => setSpecPostureFilter("all")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                specPostureFilter === "all"
-                  ? "bg-blue-50/80 border-blue-500 shadow-xs ring-1 ring-blue-500"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${specPostureFilter === "all"
+                ? "bg-blue-50/80 border-blue-500 shadow-xs ring-1 ring-blue-500"
+                : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px]">All Specifications</span>
@@ -1629,11 +1604,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Tata Advantage */}
             <button
               onClick={() => setSpecPostureFilter("leads")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                specPostureFilter === "leads"
-                  ? "bg-emerald-50/80 border-emerald-500 shadow-xs ring-1 ring-emerald-500"
-                  : "bg-white border-slate-200 hover:border-emerald-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${specPostureFilter === "leads"
+                ? "bg-emerald-50/80 border-emerald-500 shadow-xs ring-1 ring-emerald-500"
+                : "bg-white border-slate-200 hover:border-emerald-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-emerald-700">Tata Advantage</span>
@@ -1648,11 +1622,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Competitive Gaps */}
             <button
               onClick={() => setSpecPostureFilter("gaps")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                specPostureFilter === "gaps"
-                  ? "bg-rose-50/80 border-rose-500 shadow-xs ring-1 ring-rose-500"
-                  : "bg-white border-slate-200 hover:border-rose-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${specPostureFilter === "gaps"
+                ? "bg-rose-50/80 border-rose-500 shadow-xs ring-1 ring-rose-500"
+                : "bg-white border-slate-200 hover:border-rose-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-rose-700">Competitive Gaps</span>
@@ -1667,11 +1640,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             {/* Competitive Parity */}
             <button
               onClick={() => setSpecPostureFilter("parity")}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                specPostureFilter === "parity"
-                  ? "bg-slate-100 border-slate-400 shadow-xs ring-1 ring-slate-400"
-                  : "bg-white border-slate-200 hover:border-slate-300"
-              }`}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${specPostureFilter === "parity"
+                ? "bg-slate-100 border-slate-400 shadow-xs ring-1 ring-slate-400"
+                : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-700">Competitive Parity</span>
@@ -1892,18 +1864,16 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         <tr
                           key={s.spec_key}
                           onClick={() => setSelectedSpecKey(s.spec_key)}
-                          className={`cursor-pointer transition-colors group ${
-                            isSelected
-                              ? "bg-blue-50/70 font-semibold"
-                              : "hover:bg-slate-50/80"
-                          }`}
+                          className={`cursor-pointer transition-colors group ${isSelected
+                            ? "bg-blue-50/70 font-semibold"
+                            : "hover:bg-slate-50/80"
+                            }`}
                         >
                           {/* Metric Name */}
-                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${
-                            isSelected
-                              ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
-                              : "bg-white group-hover:bg-slate-50 text-slate-900"
-                          }`}>
+                          <td className={`sticky left-0 z-10 py-2.5 px-3 font-semibold border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${isSelected
+                            ? "bg-blue-50 text-blue-900 border-l-4 border-l-blue-600"
+                            : "bg-white group-hover:bg-slate-50 text-slate-900"
+                            }`}>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{s.spec_name}</span>
                               {s.unit && s.unit !== "profile" && (
@@ -1952,13 +1922,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           {/* Net Advantage Delta */}
                           <td className="py-2.5 px-2 text-center whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
-                                s.competitive_status === "lead"
-                                  ? "text-emerald-700 bg-emerald-50 border border-emerald-300"
-                                  : s.competitive_status === "gap"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${s.competitive_status === "lead"
+                                ? "text-emerald-700 bg-emerald-50 border border-emerald-300"
+                                : s.competitive_status === "gap"
                                   ? "text-rose-700 bg-rose-50 border border-rose-300"
                                   : "text-slate-600 bg-slate-100 border border-slate-300"
-                              }`}
+                                }`}
                             >
                               {s.competitive_status === "lead" ? (
                                 <>
