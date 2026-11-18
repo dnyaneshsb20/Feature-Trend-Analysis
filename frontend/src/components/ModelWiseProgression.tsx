@@ -920,10 +920,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
       {/* SUB-NAVIGATION TOGGLE: Consumer Features vs Technical Specifications */}
       {selectedModel && (
-        <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
+        <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 w-full">
           <button
             onClick={() => setSubTab("features")}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "features"
+            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "features"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
               }`}
@@ -932,7 +932,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           </button>
           <button
             onClick={() => setSubTab("specs")}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "specs"
+            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${subTab === "specs"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
               }`}
