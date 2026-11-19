@@ -30,7 +30,8 @@ try:
         TECH_SUCCESSION,
         ICE_FEATURE_CATEGORIES,
         EV_FEATURE_CATEGORIES,
-        CONSUMER_CATEGORIES
+        CONSUMER_CATEGORIES,
+        SPEC_CATEGORIES_TO_EXCLUDE
     )
 except (ImportError, ValueError):
     from common import (
@@ -53,8 +54,14 @@ except (ImportError, ValueError):
         TECH_SUCCESSION,
         ICE_FEATURE_CATEGORIES,
         EV_FEATURE_CATEGORIES,
-        CONSUMER_CATEGORIES
+        CONSUMER_CATEGORIES,
+        SPEC_CATEGORIES_TO_EXCLUDE
     )
+
+try:
+    from .model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS
+except (ImportError, ValueError):
+    from model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS
 
 def get_available_segments(vehicle_type: Optional[str] = "ICE") -> List[str]:
     conn = get_historical_db_connection()
@@ -75,11 +82,11 @@ def get_available_segments(vehicle_type: Optional[str] = "ICE") -> List[str]:
     return [r["segment_name"] for r in rows if r["segment_name"]]
 
 
-
 def get_feature_categories(vehicle_type: str = "ICE", segment: Optional[str] = None) -> List[str]:
     v_type = (vehicle_type or "ICE").strip().upper()
     cats = EV_FEATURE_CATEGORIES if v_type == "EV" else ICE_FEATURE_CATEGORIES
-    return sorted(list(set(cats)))
+    consumer_cats = [c for c in cats if c.strip().lower() not in SPEC_CATEGORIES_TO_EXCLUDE]
+    return sorted(list(set(consumer_cats)))
 
 
 
@@ -196,6 +203,7 @@ def _build_segment_feature_record(
     rates = {}
     floors = {}
     floor_winners = {}
+    floor_is_tata = {}
     tata_rates = {}
     comp_rates = {}
 
@@ -205,6 +213,7 @@ def _build_segment_feature_record(
             rates[y] = 0.0
             floors[y] = None
             floor_winners[y] = None
+            floor_is_tata[y] = False
             tata_rates[y] = 0.0
             comp_rates[y] = 0.0
             continue
@@ -213,16 +222,24 @@ def _build_segment_feature_record(
         rates[y] = round((len(y_equipped) / denom) * 100, 1)
 
         y_prices = [
-            (year_variant_map[y][vid]["price"], year_variant_map[y][vid]["model"], year_variant_map[y][vid]["variant"])
+            (
+                year_variant_map[y][vid]["price"],
+                year_variant_map[y][vid]["company"],
+                year_variant_map[y][vid]["model"],
+                year_variant_map[y][vid]["is_tata"]
+            )
             for vid in y_equipped if year_variant_map[y][vid]["price"] and year_variant_map[y][vid]["price"] > 0
         ]
         if y_prices:
             min_item = min(y_prices, key=lambda x: x[0])
             floors[y] = round(min_item[0], 2)
-            floor_winners[y] = f"{min_item[1]} {min_item[2]}"
+            comp_clean = (min_item[1] or "").replace("MARUTI SUZUKI", "MARUTI").strip()
+            floor_winners[y] = f"{comp_clean} {min_item[2]}".strip()
+            floor_is_tata[y] = bool(min_item[3])
         else:
             floors[y] = None
             floor_winners[y] = None
+            floor_is_tata[y] = False
 
         t_denom = len(tata_variants_year[y])
         t_eq = len([vid for vid in tata_variants_year[y] if vid in eq_variants])
@@ -271,41 +288,40 @@ def _build_segment_feature_record(
 
     # Domain-Accurate Lifecycle Status (F13, F08)
     # Clean, intuitive lifecycle classification (Option A: Standard, Trending, Popular, New, Top End Only, Discontinued)
-    if is_baseline or p_curr >= 85.0:
+    if p_curr == 0.0:
+        lifecycle = "Discontinued"
+        lifecycle_type = "legacy_phased_out" if is_legacy else "discontinued"
+        quadrant = "Initial State or Phase Out"
+        quadrant_color = "rose" if is_legacy else "slate"
+    elif delta_p <= -15.0 or (is_legacy and delta_p <= -5.0):
+        lifecycle = "Discontinued" if is_legacy else "Declining"
+        lifecycle_type = "legacy_phased_out" if is_legacy else "declining_adoption"
+        quadrant = "Initial State or Phase Out"
+        quadrant_color = "orange"
+    elif (is_baseline and p_curr >= 50.0) or p_curr >= 85.0:
         lifecycle = "Standard"
         lifecycle_type = "baseline" if is_baseline else "mature"
         quadrant = "Mature / Standard Baseline"
         quadrant_color = "emerald"
-    elif p_curr == 0.0:
-        lifecycle = "Discontinued"
-        lifecycle_type = "legacy_phased_out" if is_legacy else "discontinued"
-        quadrant = "Phased Out / Sunset Tech"
-        quadrant_color = "rose" if is_legacy else "slate"
-    elif p_base == 0.0 and p_curr < 50.0 and delta_p < 25.0:
-        lifecycle = "New"
-        lifecycle_type = "new_introduced"
-        quadrant = "Emerging Tech / Differentiator"
-        quadrant_color = "amber"
-    elif delta_p >= 20.0:
+    elif delta_p >= 20.0 and p_curr < 85.0:
         lifecycle = "Trending"
         lifecycle_type = "accelerating"
         quadrant = "Accelerating Megatrends"
         quadrant_color = "blue"
-    elif delta_p <= -15.0 or (is_legacy and delta_p <= -5.0):
-        lifecycle = "Discontinued" if is_legacy else "Declining"
-        lifecycle_type = "legacy_phased_out" if is_legacy else "declining_adoption"
-        quadrant = "Phased Out / Sunset Tech"
-        quadrant_color = "orange"
     elif p_curr >= 50.0:
         lifecycle = "Popular"
         lifecycle_type = "mature"
         quadrant = "Mature / Standard Baseline"
         quadrant_color = "emerald"
+    elif p_base == 0.0 and p_curr < 50.0:
+        lifecycle = "New"
+        lifecycle_type = "new_introduced"
+        quadrant = "Emerging Tech / Differentiator"
+        quadrant_color = "amber"
     else:
         lifecycle = "Top End Only"
         lifecycle_type = "differentiator"
         quadrant = "Emerging Tech / Differentiator"
-        quadrant_color = "amber"
         quadrant_color = "amber"
 
     # Monotone Momentum Score (F09):
@@ -333,6 +349,7 @@ def _build_segment_feature_record(
         "floor_curr": f_curr,
         "floor_curr_year": f_curr_year,
         "floor_winner_curr": floor_winners.get(curr_year) or (floor_winners.get(f_curr_year) if f_curr_year else None),
+        "is_competitor_floor": not (floor_is_tata.get(curr_year) if curr_year in floor_is_tata else floor_is_tata.get(f_curr_year, False)),
         "price_drop_pct": price_drop_pct,
         "momentum_score": momentum_score,
         "lifecycle": lifecycle,
@@ -356,6 +373,213 @@ def _build_segment_feature_record(
 # 3. HELPER FUNCTIONS: NORMALIZATION & SYNTHETIC SPECS
 # ==============================================================================
 
+
+def compute_segment_specifications(
+    cursor: sqlite3.Cursor,
+    segment_id: int,
+    segment_name: str,
+    vehicle_type_id: Optional[int] = None
+) -> Dict[str, Any]:
+    """
+    Computes purely technical vehicle specifications across all competing models in a market segment.
+    Compares dimensions, powertrain ratings, and capacities with best-in-class leaders,
+    segment ranges (min-max), and segment averages.
+    """
+    vt_cond = "AND cm.vehicle_type_id = ?" if vehicle_type_id else ""
+    params = [segment_id, vehicle_type_id] if vehicle_type_id else [segment_id]
+
+    cursor.execute(f"""
+        SELECT cm.model_id, cm.model_name, comp.company_name
+        FROM car_models cm
+        JOIN companies comp ON cm.company_id = comp.company_id
+        WHERE cm.segment_id = ? {vt_cond}
+        ORDER BY CASE WHEN UPPER(comp.company_name) = 'TATA' THEN 0 ELSE 1 END, comp.company_name, cm.model_name
+    """, params)
+    models = cursor.fetchall()
+
+    if not models:
+        return {
+            "spec_items": [],
+            "spec_stats": {"total": 0, "leads": 0, "gaps": 0, "parity": 0},
+            "competitors": [],
+            "tata_model": None
+        }
+
+    tata_model = None
+    competitors = []
+    model_specs_map = {}
+
+    for m in models:
+        m_name = m["model_name"]
+        m_comp = m["company_name"]
+        is_tata = (m_comp or "").strip().upper() == "TATA"
+        if is_tata and not tata_model:
+            tata_model = m_name
+        if not is_tata:
+            competitors.append({"model_name": m_name, "company_name": m_comp})
+        raw = _extract_current_model_specs(cursor, m_name)
+        model_specs_map[m_name] = (m_comp, raw)
+
+    SPEC_DEFINITIONS = [
+        {"key": "power", "name": "Max Power (Peak)", "category": "Engine & Powertrain", "keys": ["Max Power"], "pat": r"(\d+(?:\.\d+)?)\s*bhp", "unit": "bhp", "hib": True},
+        {"key": "torque", "name": "Max Torque (Peak)", "category": "Engine & Powertrain", "keys": ["Max Torque"], "pat": r"(\d+(?:\.\d+)?)\s*nm", "unit": "Nm", "hib": True},
+        {"key": "displacement", "name": "Engine Displacement", "category": "Engine & Powertrain", "keys": ["Displacement"], "pat": r"(\d+)", "unit": "cc", "hib": True},
+        {"key": "diesel_mileage", "name": "ARAI Mileage (Diesel)", "category": "Fuel & Performance", "keys": ["Diesel Mileage ARAI", "ARAI Mileage", "Mileage (ARAI)"], "pat": r"(\d+(?:\.\d+)?)\s*kmpl", "unit": "kmpl", "hib": True},
+        {"key": "petrol_mileage", "name": "ARAI Mileage (Petrol)", "category": "Fuel & Performance", "keys": ["Petrol Mileage ARAI", "ARAI Mileage", "Mileage (ARAI)"], "pat": r"(\d+(?:\.\d+)?)\s*kmpl", "unit": "kmpl", "hib": True},
+        {"key": "turning_radius", "name": "Turning Radius", "category": "Suspension, Steering & Brakes", "keys": ["Turning Radius"], "pat": r"(\d+(?:\.\d+)?)", "unit": "m", "hib": False},
+        {"key": "ground_clearance", "name": "Ground Clearance", "category": "Dimensions & Capacity", "keys": ["Ground Clearance Unladen", "Reported Ground Clearance (Unladen)", "Ground Clearance (Laden)", "Ground Clearance"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "boot_space", "name": "Boot Space (Max)", "category": "Dimensions & Capacity", "keys": ["Boot Space", "Reported Boot Space"], "pat": r"(\d+)", "unit": "L", "hib": True},
+        {"key": "wheelbase", "name": "Wheel Base", "category": "Dimensions & Capacity", "keys": ["Wheel Base", "Wheelbase"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "length", "name": "Overall Length", "category": "Dimensions & Capacity", "keys": ["Length"], "pat": r"(\d+)", "unit": "mm", "hib": None},
+        {"key": "width", "name": "Overall Width", "category": "Dimensions & Capacity", "keys": ["Width"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "height", "name": "Overall Height", "category": "Dimensions & Capacity", "keys": ["Height"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "fuel_tank", "name": "Fuel Tank Capacity", "category": "Dimensions & Capacity", "keys": ["Petrol Fuel Tank Capacity", "Diesel Fuel Tank Capacity", "Fuel Tank Capacity"], "pat": r"(\d+)", "unit": "L", "hib": True},
+        {"key": "kerb_weight", "name": "Kerb Weight", "category": "Dimensions & Capacity", "keys": ["Kerb Weight"], "pat": r"(\d+)", "unit": "kg", "hib": None},
+        {"key": "seating_capacity", "name": "Seating Capacity", "category": "Dimensions & Capacity", "keys": ["Seating Capacity"], "pat": r"(\d+)", "unit": "Seats", "hib": True},
+    ]
+
+    spec_items = []
+    leads_cnt = 0
+    gaps_cnt = 0
+    parity_cnt = 0
+
+    for s in SPEC_DEFINITIONS:
+        competitor_values = {}
+        all_nums = []
+        model_num_map = {}
+
+        for m_name, (m_comp, raw) in model_specs_map.items():
+            t_vals = []
+            for k in s["keys"]:
+                t_vals.extend(list(raw.get(k, [])))
+            t_nums = []
+            for v in t_vals:
+                mat = re.search(s["pat"], v, re.I)
+                if mat:
+                    t_nums.append(float(mat.group(1)))
+            num = max(t_nums) if t_nums else VERIFIED_OEM_SPECS.get(m_name.strip().upper(), {}).get(s["key"])
+            if num is not None:
+                val_str = f"{num:g} {s['unit']}"
+                if (m_comp or "").strip().upper() != "TATA" and m_name != tata_model:
+                    competitor_values[m_name] = val_str
+                all_nums.append(num)
+                model_num_map[m_name] = num
+            else:
+                if (m_comp or "").strip().upper() != "TATA" and m_name != tata_model:
+                    competitor_values[m_name] = "—"
+
+        if not all_nums:
+            continue
+
+        avg_val = round(sum(all_nums) / len(all_nums), 1)
+        min_val = min(all_nums)
+        max_val = max(all_nums)
+
+        if s["hib"] is True:
+            leader_val = max_val
+            leader_model = [m for m, n in model_num_map.items() if n == max_val][0]
+        elif s["hib"] is False:
+            leader_val = min_val
+            leader_model = [m for m, n in model_num_map.items() if n == min_val][0]
+        else:
+            leader_val = max_val
+            leader_model = [m for m, n in model_num_map.items() if n == max_val][0]
+
+        tata_num = model_num_map.get(tata_model) if tata_model else None
+        tata_val_str = competitor_values.get(tata_model, "—") if tata_model else "—"
+
+        status = "parity"
+        delta_num = 0.0
+        delta_str = "Parity"
+
+        if tata_num is not None and avg_val > 0:
+            diff = tata_num - avg_val
+            pct = round((diff / avg_val) * 100, 1)
+            delta_num = pct
+            if s["hib"] is True:
+                if pct >= 2.0:
+                    status = "lead"
+                    delta_str = f"+{pct}% Lead"
+                    leads_cnt += 1
+                elif pct <= -2.0:
+                    status = "gap"
+                    delta_str = f"{pct}% Gap"
+                    gaps_cnt += 1
+                else:
+                    status = "parity"
+                    delta_str = "Parity"
+                    parity_cnt += 1
+            elif s["hib"] is False:
+                if pct <= -2.0:
+                    status = "lead"
+                    delta_str = f"+{abs(pct)}% Lead"
+                    leads_cnt += 1
+                elif pct >= 2.0:
+                    status = "gap"
+                    delta_str = f"-{pct}% Gap"
+                    gaps_cnt += 1
+                else:
+                    status = "parity"
+                    delta_str = "Parity"
+                    parity_cnt += 1
+            else:
+                status = "parity"
+                delta_str = f"{pct:+.1f}%"
+                parity_cnt += 1
+        else:
+            parity_cnt += 1
+
+        chart_bars = []
+        for m in models:
+            m_name = m["model_name"]
+            m_comp = m["company_name"]
+            n_val = model_num_map.get(m_name)
+            if n_val is not None:
+                chart_bars.append({
+                    "model_name": m_name,
+                    "company_name": m_comp,
+                    "full_name": f"{m_comp} {m_name}",
+                    "value": n_val,
+                    "unit": s["unit"],
+                    "is_tata": ((m_comp or "").strip().upper() == "TATA"),
+                    "is_leader": (m_name == leader_model)
+                })
+
+        is_tata_leader = any(b["is_tata"] and b["model_name"] == leader_model for b in chart_bars)
+
+        spec_items.append({
+            "spec_key": s["key"],
+            "spec_name": s["name"],
+            "category": s["category"],
+            "unit": s["unit"],
+            "tata_value": tata_val_str,
+            "tata_num": tata_num,
+            "segment_avg": f"{avg_val:g} {s['unit']}",
+            "segment_avg_num": avg_val,
+            "segment_min": f"{min_val:g} {s['unit']}",
+            "segment_max": f"{max_val:g} {s['unit']}",
+            "leader_model": leader_model,
+            "leader_val": f"{leader_val:g} {s['unit']}",
+            "is_tata_leader": is_tata_leader,
+            "competitive_status": status,
+            "delta_vs_peer": delta_str,
+            "delta_num": delta_num,
+            "higher_is_better": s["hib"],
+            "competitor_values": competitor_values,
+            "chart_bars": chart_bars
+        })
+
+    return {
+        "spec_items": spec_items,
+        "spec_stats": {
+            "total": len(spec_items),
+            "leads": leads_cnt,
+            "gaps": gaps_cnt,
+            "parity": parity_cnt
+        },
+        "competitors": competitors,
+        "tata_model": tata_model
+    }
 
 
 def compute_segment_trends(
@@ -414,6 +638,7 @@ def compute_segment_trends(
     LIVE_OFFSET = 10000000
 
     if not raw_hist_variants and not raw_live_variants:
+        specs_data = compute_segment_specifications(c, segment_id, segment_name, vehicle_type_id)
         conn.close()
         return {
             "mode": "segment",
@@ -432,7 +657,34 @@ def compute_segment_trends(
             },
             "quadrants": {"accelerating": [], "mature": [], "emerging": [], "declining": []},
             "s_curves": [],
-            "ladder": []
+            "ladder": [],
+            "specifications": specs_data
+        }
+
+    # When no category_filter is specified (e.g. initial segment selection overview)
+    if not category_filter or category_filter.strip() == "" or category_filter in ["All Categories", "All"]:
+        specs_data = compute_segment_specifications(c, segment_id, segment_name, vehicle_type_id)
+        conn.close()
+        return {
+            "mode": "segment",
+            "segment_name": segment_name,
+            "vehicle_type": vehicle_type,
+            "available_categories": get_feature_categories(vehicle_type, segment_name),
+            "total_variants": len(raw_live_variants) or len(raw_hist_variants),
+            "base_year": 2018,
+            "current_year": 2026,
+            "active_years": [2018, 2020, 2022, 2024, 2026],
+            "milestone_active_counts": {},
+            "features": [],
+            "kpi": {
+                "top_megatrend": None,
+                "top_democratization": None,
+                "tata_posture": {"leads": [], "gaps": [], "lead_count": 0, "gap_count": 0}
+            },
+            "quadrants": {"accelerating": [], "mature": [], "emerging": [], "declining": []},
+            "s_curves": [],
+            "ladder": [],
+            "specifications": specs_data
         }
 
     year_variants: Dict[int, List[int]] = {y: [] for y in milestones}
@@ -515,19 +767,31 @@ def compute_segment_trends(
     valid_cats = EV_FEATURE_CATEGORIES if v_type_clean == "EV" else ICE_FEATURE_CATEGORIES
 
     if category_filter and category_filter not in ["All Categories", "All", "", None]:
-        cat_cond_hist = "AND fc.category_name = ?"
-        cat_cond_live = "AND fc.category_name = ?"
-        cat_params = [category_filter]
-    else:
-        cat_cond_hist = f"AND fc.category_name IN ({','.join(['?'] * len(valid_cats))})"
-        cat_cond_live = f"AND fc.category_name IN ({','.join(['?'] * len(valid_cats))})"
-        cat_params = list(valid_cats)
+        # Guard: If a technical specification category is passed to consumer feature trends,
+        # return empty consumer trends so it does not render false 100% adoption curves.
+        if category_filter.strip().lower() in SPEC_CATEGORIES_TO_EXCLUDE:
+            specs_data = compute_segment_specifications(c, segment_id, segment_name, vehicle_type_id)
+            conn.close()
+            return {
+                "segment": segment_name,
+                "segment_name": segment_name,
+                "vehicle_type": vehicle_type,
+                "category": category_filter,
+                "note": f"'{category_filter}' is a Technical Specification and is analyzed in the Technical Specifications tab.",
+                "features": [],
+                "s_curves": [],
+                "democratization_ladder": [],
+                "quadrants": {"mature": [], "accelerating": [], "emerging": [], "declining": []},
+                "specifications": specs_data
+            }
+    cat_cond_hist = f"AND fc.category_name IN ({','.join(['?'] * len(valid_cats))})"
+    cat_cond_live = f"AND fc.category_name IN ({','.join(['?'] * len(valid_cats))})"
+    cat_params = list(valid_cats)
 
     hist_vids = [r["variant_id"] for r in raw_hist_variants]
     live_vids = [r["variant_id"] for r in raw_live_variants]
 
     canonical_segment_map: Dict[str, Dict[str, Any]] = {}
-    apply_exclusions = (not category_filter or category_filter in ('All Categories', 'All', '', None))
 
     # 1. Map Historical Features
     if hist_vids:
@@ -546,10 +810,14 @@ def compute_segment_trends(
             low_norm = norm_name.lower().strip()
             if low_norm in TEST_TRACK_NOISE:
                 continue
-            if apply_exclusions and low_norm in EXCLUDED_ATTRIBUTES:
+            if low_norm in EXCLUDED_ATTRIBUTES:
                 continue
+            canon_cat = CANONICAL_CATEGORY_MAP.get(norm_name, cat)
+            if category_filter and category_filter not in ('All Categories', 'All', '', None):
+                if canon_cat.strip().lower() != category_filter.strip().lower():
+                    continue
             if norm_name not in canonical_segment_map:
-                canonical_segment_map[norm_name] = {"fid": fid, "cat": cat, "vids": set(), "raw_vals": []}
+                canonical_segment_map[norm_name] = {"fid": fid, "cat": canon_cat, "vids": set(), "raw_vals": []}
             canonical_segment_map[norm_name]["vids"].add(vid)
             if fval and str(fval).strip() not in ('-', 'N/A', '', 'nil'):
                 canonical_segment_map[norm_name]["raw_vals"].append(str(fval).strip())
@@ -571,10 +839,14 @@ def compute_segment_trends(
             low_norm = norm_name.lower().strip()
             if low_norm in TEST_TRACK_NOISE:
                 continue
-            if apply_exclusions and low_norm in EXCLUDED_ATTRIBUTES:
+            if low_norm in EXCLUDED_ATTRIBUTES:
                 continue
+            canon_cat = CANONICAL_CATEGORY_MAP.get(norm_name, cat)
+            if category_filter and category_filter not in ('All Categories', 'All', '', None):
+                if canon_cat.strip().lower() != category_filter.strip().lower():
+                    continue
             if norm_name not in canonical_segment_map:
-                canonical_segment_map[norm_name] = {"fid": fid, "cat": cat, "vids": set(), "raw_vals": []}
+                canonical_segment_map[norm_name] = {"fid": fid, "cat": canon_cat, "vids": set(), "raw_vals": []}
             canonical_segment_map[norm_name]["vids"].add(LIVE_OFFSET + vid)
             if fval and str(fval).strip() not in ('-', 'N/A', '', 'nil'):
                 canonical_segment_map[norm_name]["raw_vals"].append(str(fval).strip())
@@ -656,16 +928,30 @@ def compute_segment_trends(
     # Sort: strategic differentiating features first
     feature_records.sort(key=lambda x: (x["is_baseline"], not x["is_strategic"], -x["momentum_score"], -x["delta_p"]))
 
-    # S-Curves: Top 6 strategic features
+    # S-Curves: Top strategic features demonstrating adoption progression
+    # Never show flat 100% or static baselines that start at >= 80% in S-Curves
     s_curve_candidates = [
         f for f in feature_records 
-        if not f["is_baseline"] and (f["delta_p"] >= 12.0 or (f["rate_curr"] >= 50.0 and f["rate_base"] <= 20.0))
+        if not f["is_baseline"] 
+        and f.get("rate_base", 0.0) < 80.0
+        and (f["delta_p"] >= 10.0 or (f["rate_curr"] >= 40.0 and f["rate_base"] <= 20.0))
     ]
     if len(s_curve_candidates) < 6:
-        non_baseline = [f for f in feature_records if not f["is_baseline"] and f not in s_curve_candidates]
+        non_baseline = [
+            f for f in feature_records 
+            if not f["is_baseline"] 
+            and f not in s_curve_candidates
+            and f.get("rate_base", 0.0) < 80.0
+            and f["delta_p"] > 2.0
+        ]
         s_curve_candidates.extend(non_baseline[:(6 - len(s_curve_candidates))])
     if len(s_curve_candidates) < 6:
-        extra = [f for f in feature_records if f not in s_curve_candidates]
+        extra = [
+            f for f in feature_records 
+            if f not in s_curve_candidates 
+            and f.get("rate_base", 0.0) < 80.0 
+            and not (f.get("rate_base", 0.0) >= 80.0 and f.get("rate_curr", 0.0) >= 80.0)
+        ]
         s_curve_candidates.extend(extra[:(6 - len(s_curve_candidates))])
 
     s_curves = []
@@ -759,7 +1045,7 @@ def compute_segment_trends(
         "accelerating": [f for f in feature_records if f["quadrant"] == "Accelerating Megatrends"][:8],
         "mature": [f for f in feature_records if f["quadrant"] == "Mature / Standard Baseline"][:8],
         "emerging": [f for f in feature_records if f["quadrant"] == "Emerging Tech / Differentiator"][:8],
-        "declining": [f for f in feature_records if f["quadrant"] == "Phased Out / Sunset Tech"][:8],
+        "declining": [f for f in feature_records if f["quadrant"] in ("Initial State or Phase Out", "Phased Out / Sunset Tech")][:8],
     }
 
     # Top Executive KPIs
@@ -797,6 +1083,7 @@ def compute_segment_trends(
     tata_leads.sort(key=lambda x: x["lead"], reverse=True)
     tata_gaps.sort(key=lambda x: x["gap"], reverse=True)
 
+    specs_data = compute_segment_specifications(c, segment_id, segment_name, vehicle_type_id)
     conn.close()
 
     return {
@@ -829,7 +1116,8 @@ def compute_segment_trends(
         "ladder": ladder,
         "ladder_status": _segment_ladder_status(feature_records, ladder),
         "quadrants": quadrants,
-        "features": feature_records
+        "features": feature_records,
+        "specifications": specs_data
     }
 
 

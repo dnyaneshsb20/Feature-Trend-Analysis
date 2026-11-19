@@ -9,7 +9,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* 🔥 FULL WIDTH TATA MOTORS HEADER */}
+      {/* FULL WIDTH TATA MOTORS HEADER */}
       <header className="w-full relative overflow-hidden bg-gradient-to-r from-blue-900 via-blue-800 to-blue-950 px-6 py-4 shadow-lg">
         <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -24,7 +24,7 @@ function App() {
             </div>
           </div>
 
-          {/* 🔋 VEHICLE TYPE TOGGLE (ICE vs EV) */}
+          {/* VEHICLE TYPE TOGGLE (ICE vs EV) */}
           <div className="bg-blue-950/60 p-1 rounded-xl flex items-center gap-1 border border-blue-700/50 shadow-inner">
             <button
               onClick={() => setVehicleType("ICE")}
@@ -52,8 +52,8 @@ function App() {
         </div>
       </header>
 
-      {/* 🚀 MAIN CONTENT CONTAINER - FEATURE TREND ANALYSIS */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto py-2">
+      {/* MAIN CONTENT CONTAINER - FEATURE TREND ANALYSIS */}
+      <main className="flex-1 w-full max-w-[1440px] mx-auto pt-2 pb-4">
         <FeatureTrendAnalysis vehicleType={vehicleType} />
       </main>
 

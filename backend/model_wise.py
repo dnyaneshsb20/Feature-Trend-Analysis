@@ -31,7 +31,8 @@ try:
         TECH_SUCCESSION,
         ICE_FEATURE_CATEGORIES,
         EV_FEATURE_CATEGORIES,
-        CONSUMER_CATEGORIES
+        CONSUMER_CATEGORIES,
+        SPEC_CATEGORIES_TO_EXCLUDE
     )
 except (ImportError, ValueError):
     from common import (
@@ -54,7 +55,8 @@ except (ImportError, ValueError):
         TECH_SUCCESSION,
         ICE_FEATURE_CATEGORIES,
         EV_FEATURE_CATEGORIES,
-        CONSUMER_CATEGORIES
+        CONSUMER_CATEGORIES,
+        SPEC_CATEGORIES_TO_EXCLUDE
     )
 
 def _detect_model_year_range_from_variants(cursor, model_id: int, default_range: str) -> str:
@@ -618,6 +620,7 @@ def _compute_detailed_competitor_trends(
             r_points = []
             curr_rate = 0.0
 
+            curr_floor = None
             for g in r_gens:
                 mid = g["model_id"]
                 tot_v = g["variant_count"]
@@ -628,7 +631,7 @@ def _compute_detailed_competitor_trends(
 
                 if fname == '6+ Airbags (Standard / Curtain)':
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -638,7 +641,7 @@ def _compute_detailed_competitor_trends(
                     """, [mid])
                 elif fname == 'Large Touchscreen (≥10-inch)':
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -652,7 +655,7 @@ def _compute_detailed_competitor_trends(
                     """, [mid])
                 else:
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -660,7 +663,9 @@ def _compute_detailed_competitor_trends(
                           AND LOWER(TRIM(f.feature_name)) IN ({alias_ph})
                           AND LOWER(TRIM(vf.feature_value)) NOT IN ({neg_ph})
                     """, [mid] + alias_list + neg_list)
-                eq_cnt = cursor.fetchone()[0]
+                q_row = cursor.fetchone()
+                eq_cnt = q_row[0] if q_row else 0
+                fl_val = round(q_row[1], 2) if (q_row and q_row[1] is not None) else None
                 g_rate = round((eq_cnt / tot_v) * 100, 1) if tot_v > 0 else 0.0
 
                 r_rates_by_gen[g["year_range"]] = g_rate
@@ -672,12 +677,14 @@ def _compute_detailed_competitor_trends(
                     "variant_count": tot_v
                 })
                 curr_rate = g_rate
+                curr_floor = fl_val
 
             comp_rates_dict[r_name] = {
                 "company_name": r["company_name"],
                 "color": r["color"],
                 "launch_year": r["launch_year"],
                 "current_rate": curr_rate,
+                "current_floor": curr_floor,
                 "rates_by_gen": r_rates_by_gen,
                 "rates_by_year": r_rates_by_year
             }
@@ -693,6 +700,38 @@ def _compute_detailed_competitor_trends(
 
         f["competitor_rates"] = comp_rates_dict
         f["timeline_series"] = rival_series_list
+
+        # Segment-wide Price Floor and Winner Determination (e.g. "7.5 L KIA Sonet" or "7.4 L TATA Nexon")
+        tata_floor = f.get("floor_curr")
+        f["tata_floor_curr"] = tata_floor
+
+        floor_candidates = []
+        if tata_floor is not None and tata_floor > 0 and f.get("rate_curr", 0) > 0:
+            floor_candidates.append((tata_floor, f"TATA {model_name}"))
+
+        for r_name, c_data in comp_rates_dict.items():
+            rf = c_data.get("current_floor")
+            if rf is not None and rf > 0 and c_data.get("current_rate", 0) > 0:
+                co_label = str(c_data.get("company_name", "")).strip().upper()
+                co_short = "MARUTI" if "MARUTI" in co_label else co_label
+                floor_candidates.append((rf, f"{co_short} {r_name}"))
+
+        if floor_candidates:
+            # Sort by lowest price floor; if equal, prioritize Tata
+            floor_candidates.sort(key=lambda x: (x[0], 0 if "TATA" in x[1] else 1))
+            best_floor, best_winner = floor_candidates[0]
+            f["floor_curr"] = best_floor
+            f["floor_winner_curr"] = best_winner
+            f["is_competitor_floor"] = not best_winner.startswith("TATA")
+        else:
+            if tata_floor is not None and tata_floor > 0:
+                f["floor_curr"] = tata_floor
+                f["floor_winner_curr"] = f"TATA {model_name}"
+                f["is_competitor_floor"] = False
+            else:
+                f["floor_curr"] = None
+                f["floor_winner_curr"] = None
+                f["is_competitor_floor"] = False
 
         # Compute benchmark peer metrics for feature f
         peer_curr_rates = [c_data["current_rate"] for c_data in comp_rates_dict.values()]
@@ -715,8 +754,8 @@ def _compute_detailed_competitor_trends(
         else:
             comp_status = "parity"
 
-        # Classification tier
-        if (tata_curr >= 95.0 and peer_avg >= 90.0) or f.get("is_baseline"):
+        # Classification tier: Only active features with presence can be standard
+        if (tata_curr >= 95.0 and peer_avg >= 90.0) or (f.get("is_baseline") and (tata_curr >= 50.0 or peer_avg >= 50.0)):
             f_tier = "standard"
         elif tata_curr >= 35.0 or peer_avg >= 35.0:
             f_tier = "differentiating"
@@ -735,11 +774,17 @@ def _compute_detailed_competitor_trends(
     tata_parity = []
 
     for f in model_features:
+        t_rate = f.get("rate_curr", 0.0)
+        p_max = f.get("peer_max_rate", 0.0)
+        # Skip features completely absent from current showroom fleet across all models
+        if t_rate == 0.0 and p_max == 0.0:
+            continue
+
         if f.get("is_baseline") and f.get("feature_tier") == "standard":
             tata_parity.append({
                 "feature": f["feature_name"],
                 "category": f.get("category"),
-                "tata": f.get("rate_curr", 0.0),
+                "tata": t_rate,
                 "comp": f.get("peer_avg_rate", 0.0),
                 "delta": f.get("delta_vs_peer_avg", 0.0),
                 "tier": "standard"
@@ -750,9 +795,9 @@ def _compute_detailed_competitor_trends(
         item = {
             "feature": f["feature_name"],
             "category": f.get("category"),
-            "tata": f.get("rate_curr", 0.0),
+            "tata": t_rate,
             "comp": f.get("peer_avg_rate", 0.0),
-            "comp_max": f.get("peer_max_rate", 0.0),
+            "comp_max": p_max,
             "delta": f.get("delta_vs_peer_avg", 0.0),
             "tier": f.get("feature_tier")
         }
@@ -787,19 +832,21 @@ def get_categories_for_model(
     cursor: sqlite3.Cursor,
     model_name: str,
     company: Optional[str] = "TATA",
-    vehicle_type: Optional[str] = "ICE"
+    vehicle_type: Optional[str] = "ICE",
+    company_name: Optional[str] = None
 ) -> List[str]:
     """
     Returns the distinct feature categories that actually exist (have at least one feature
     present in at least one generation) for the specified vehicle model.
     Filters out categories that never appeared in any generation of this vehicle.
     """
+    active_company = company_name or company or "TATA"
     negative_values = {'no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil', 'optional'}
     neg_ph = ','.join(['?'] * len(negative_values))
     neg_list = [v.lower() for v in negative_values]
     
-    comp_cond = "AND UPPER(co.company_name) = UPPER(?)" if company else ""
-    comp_param = [company] if company else []
+    comp_cond = "AND UPPER(co.company_name) = UPPER(?)" if active_company else ""
+    comp_param = [active_company] if active_company else []
     
     vtype_clean = (vehicle_type or "ICE").strip().upper()
     vt_cond = "AND UPPER(vt.type_name) = UPPER(?)" if vtype_clean else ""
@@ -843,7 +890,8 @@ def get_categories_for_model(
         if r[0]:
             cats.add(r[0])
 
-    return sorted(list(cats))
+    consumer_cats = [c for c in cats if c and c.strip().lower() not in SPEC_CATEGORIES_TO_EXCLUDE]
+    return sorted(list(consumer_cats))
 
 
 def get_available_models(
@@ -1185,14 +1233,17 @@ def compute_model_specifications(
     competitor_benchmarks = []
     competitors = []
     rival_specs_map = {}
+    target_clean = re.sub(r'(?i)^tata\s+', '', model_name).strip().upper()
     if segment_id and vehicle_type_id:
         cursor.execute("""
             SELECT cm.model_id, cm.model_name, comp.company_name
             FROM car_models cm
             JOIN companies comp ON cm.company_id = comp.company_id
-            WHERE cm.segment_id = ? AND cm.vehicle_type_id = ? AND UPPER(cm.model_name) != UPPER(?)
+            WHERE cm.segment_id = ? AND cm.vehicle_type_id = ?
+              AND UPPER(comp.company_name) != 'TATA'
+              AND UPPER(TRIM(cm.model_name)) != ?
             LIMIT 5
-        """, (segment_id, vehicle_type_id, model_name))
+        """, (segment_id, vehicle_type_id, target_clean))
         rival_models = cursor.fetchall()
 
         # Add target car first
@@ -1219,13 +1270,18 @@ def compute_model_specifications(
         {"key": "power", "name": "Max Power (Peak)", "category": "Engine & Powertrain", "keys": ["Max Power"], "pat": r"(\d+(?:\.\d+)?)\s*bhp", "unit": "bhp", "hib": True},
         {"key": "torque", "name": "Max Torque (Peak)", "category": "Engine & Powertrain", "keys": ["Max Torque"], "pat": r"(\d+(?:\.\d+)?)\s*nm", "unit": "Nm", "hib": True},
         {"key": "displacement", "name": "Engine Displacement", "category": "Engine & Powertrain", "keys": ["Displacement"], "pat": r"(\d+)", "unit": "cc", "hib": True},
-        {"key": "ground_clearance", "name": "Ground Clearance", "category": "Dimensions & Stance", "keys": ["Ground Clearance Unladen", "Reported Ground Clearance (Unladen)", "Ground Clearance (Laden)", "Ground Clearance"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "diesel_mileage", "name": "ARAI Mileage (Diesel)", "category": "Fuel & Performance", "keys": ["Diesel Mileage ARAI", "ARAI Mileage", "Mileage (ARAI)"], "pat": r"(\d+(?:\.\d+)?)\s*kmpl", "unit": "kmpl", "hib": True},
+        {"key": "petrol_mileage", "name": "ARAI Mileage (Petrol)", "category": "Fuel & Performance", "keys": ["Petrol Mileage ARAI", "ARAI Mileage", "Mileage (ARAI)"], "pat": r"(\d+(?:\.\d+)?)\s*kmpl", "unit": "kmpl", "hib": True},
+        {"key": "turning_radius", "name": "Turning Radius", "category": "Suspension, Steering & Brakes", "keys": ["Turning Radius"], "pat": r"(\d+(?:\.\d+)?)", "unit": "m", "hib": False},
+        {"key": "ground_clearance", "name": "Ground Clearance", "category": "Dimensions & Capacity", "keys": ["Ground Clearance Unladen", "Reported Ground Clearance (Unladen)", "Ground Clearance (Laden)", "Ground Clearance"], "pat": r"(\d+)", "unit": "mm", "hib": True},
         {"key": "boot_space", "name": "Boot Space (Max)", "category": "Dimensions & Capacity", "keys": ["Boot Space", "Reported Boot Space"], "pat": r"(\d+)", "unit": "L", "hib": True},
-        {"key": "wheelbase", "name": "Wheel Base", "category": "Dimensions & Stance", "keys": ["Wheel Base", "Wheelbase"], "pat": r"(\d+)", "unit": "mm", "hib": True},
-        {"key": "length", "name": "Overall Length", "category": "Dimensions & Stance", "keys": ["Length"], "pat": r"(\d+)", "unit": "mm", "hib": None},
-        {"key": "width", "name": "Overall Width", "category": "Dimensions & Stance", "keys": ["Width"], "pat": r"(\d+)", "unit": "mm", "hib": True},
-        {"key": "height", "name": "Overall Height", "category": "Dimensions & Stance", "keys": ["Height"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "wheelbase", "name": "Wheel Base", "category": "Dimensions & Capacity", "keys": ["Wheel Base", "Wheelbase"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "length", "name": "Overall Length", "category": "Dimensions & Capacity", "keys": ["Length"], "pat": r"(\d+)", "unit": "mm", "hib": None},
+        {"key": "width", "name": "Overall Width", "category": "Dimensions & Capacity", "keys": ["Width"], "pat": r"(\d+)", "unit": "mm", "hib": True},
+        {"key": "height", "name": "Overall Height", "category": "Dimensions & Capacity", "keys": ["Height"], "pat": r"(\d+)", "unit": "mm", "hib": True},
         {"key": "fuel_tank", "name": "Fuel Tank Capacity", "category": "Dimensions & Capacity", "keys": ["Petrol Fuel Tank Capacity", "Diesel Fuel Tank Capacity", "Fuel Tank Capacity"], "pat": r"(\d+)", "unit": "L", "hib": True},
+        {"key": "kerb_weight", "name": "Kerb Weight", "category": "Dimensions & Capacity", "keys": ["Kerb Weight"], "pat": r"(\d+)", "unit": "kg", "hib": None},
+        {"key": "seating_capacity", "name": "Seating Capacity", "category": "Dimensions & Capacity", "keys": ["Seating Capacity"], "pat": r"(\d+)", "unit": "Seats", "hib": True},
     ]
 
     spec_items = []
@@ -1583,12 +1639,26 @@ def compute_model_progression(
         })
     else:
         # Multi-generation vehicle (Safari, Nexon, Tiago, Altroz, etc.)
+        # Dynamically determine the live generation's starting year based on previous generation / facelift domain knowledge
+        m_upper = (model_name or "").upper().replace(".EV", "").replace(" EV", "").strip()
+        if m_upper == "TIGOR":
+            live_start_yr = 2020
+        elif m_upper in ["HARRIER", "SAFARI"]:
+            live_start_yr = 2023
+        else:
+            live_start_yr = 2024
+        live_yr_range = f"{live_start_yr}-2026"
+
         for idx, g in enumerate(raw_gens, 1):
             yr = g["model_year_range"]
-            # If live showroom exists and this historical gen ended in 2026, adjust historical end to 2024
-            if live_row and idx == len(raw_gens) and yr and yr.endswith("2026"):
-                start_yr = yr.split("-")[0]
-                yr = f"{start_yr}-2024"
+            # If live showroom exists, cap the preceding historical generation's end year to live_start_yr to avoid timeline overlaps
+            if live_row and idx == len(raw_gens) and yr and "-" in yr:
+                parts = yr.split("-")
+                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                    s_yr = int(parts[0])
+                    e_yr = int(parts[1])
+                    if s_yr < live_start_yr and e_yr >= live_start_yr:
+                        yr = f"{s_yr}-{live_start_yr}"
             generations.append({
                 "gen_index": idx,
                 "gen_label": f"Gen {idx} ({yr})",
@@ -1603,29 +1673,6 @@ def compute_model_progression(
 
         if live_row and live_row["variant_count"] > 0:
             live_idx = len(generations) + 1
-            # Dynamically determine the live generation's starting year based on previous generation
-            # and variant naming (e.g. Tigor 2017-2020 followed by BS6 facelift starting in 2020 -> 2020-2026)
-            live_start_yr = 2024
-            if generations:
-                prev_yr_str = generations[-1]["year_range"]
-                if "-" in prev_yr_str:
-                    try:
-                        prev_end_yr = int(prev_yr_str.split("-")[1].strip())
-                        if prev_end_yr < 2024:
-                            live_start_yr = prev_end_yr
-                    except ValueError:
-                        pass
-
-            # Explicit domain verification for Tata models
-            m_upper = (model_name or "").upper().strip()
-            if m_upper == "TIGOR":
-                # Tigor BS6 facelift launched in Jan 2020 and is currently in production (2020-2026)
-                live_start_yr = 2020
-            elif m_upper in ["HARRIER", "SAFARI"]:
-                # Major facelift launched late 2023 (2023-2026)
-                live_start_yr = 2023
-
-            live_yr_range = f"{live_start_yr}-2026"
             generations.append({
                 "gen_index": live_idx,
                 "gen_label": f"Gen {live_idx} ({live_yr_range})",
@@ -1667,6 +1714,25 @@ def compute_model_progression(
 
     v_type_clean = (vehicle_type or "ICE").strip().upper()
     valid_cats = EV_FEATURE_CATEGORIES if v_type_clean == "EV" else ICE_FEATURE_CATEGORIES
+
+    if category_filter and category_filter.strip().lower() in SPEC_CATEGORIES_TO_EXCLUDE:
+        available_cats = get_categories_for_model(c, model_name, model_company, vehicle_type)
+        specs_data = compute_model_specifications(c, model_name, generations, model_segment_id, model_vt_id)
+        conn.close()
+        return {
+            "mode": "model",
+            "model_name": model_name,
+            "company_name": model_company,
+            "segment_name": model_segment,
+            "vehicle_type": vehicle_type,
+            "category": category_filter,
+            "available_categories": available_cats,
+            "generations": generations,
+            "features": [],
+            "s_curves": [],
+            "specifications": specs_data,
+            "note": f"'{category_filter}' is a Technical Specification and is analyzed in the Technical Specifications tab."
+        }
 
     # Build category filter using parameterized queries (F10)
     cat_condition = "AND fc.category_name = ?"
@@ -1914,7 +1980,7 @@ def compute_model_progression(
             lifecycle = f"Replaced by {succ_short}"
             lifecycle_badge = "Upgraded"
             lifecycle_type = "superseded"
-            quadrant = "Phased Out / Sunset Tech"
+            quadrant = "Initial State or Phase Out"
             quadrant_color = "slate"
         elif introduced_gen_label == latest_gen_label and rate_latest > 0:
             lifecycle = f"New ({latest_gen_short})"
@@ -1926,7 +1992,7 @@ def compute_model_progression(
             lifecycle = "Phased Out"
             lifecycle_badge = "Phased Out"
             lifecycle_type = "legacy_phased_out" if is_legacy else "phased_out"
-            quadrant = "Phased Out / Sunset Tech"
+            quadrant = "Initial State or Phase Out"
             quadrant_color = "rose" if is_legacy else "slate"
         elif rate_latest >= 85.0:
             lifecycle = "Standard"
@@ -1944,7 +2010,7 @@ def compute_model_progression(
             lifecycle = f"Peaked at {peak_rate:.0f}% ({peak_gen_short})"
             lifecycle_badge = "Declining"
             lifecycle_type = "declining"
-            quadrant = "Phased Out / Sunset Tech"
+            quadrant = "Initial State or Phase Out"
             quadrant_color = "orange"
         elif rate_latest >= 45.0:
             lifecycle = "Popular"
@@ -1956,7 +2022,7 @@ def compute_model_progression(
             lifecycle = "Discontinued"
             lifecycle_badge = "Discontinued"
             lifecycle_type = "discontinued"
-            quadrant = "Phased Out / Sunset Tech"
+            quadrant = "Initial State or Phase Out"
             quadrant_color = "slate"
         else:
             lifecycle = "Top End Only"
@@ -2142,7 +2208,7 @@ def compute_model_progression(
         "accelerating": [f for f in feature_records if f["quadrant"] == "Accelerating Megatrends"][:8],
         "mature": [f for f in feature_records if f["quadrant"] == "Mature / Standard Baseline"][:8],
         "emerging": [f for f in feature_records if f["quadrant"] == "Emerging Tech / Differentiator"][:8],
-        "declining": [f for f in feature_records if f["quadrant"] == "Phased Out / Sunset Tech"][:8],
+        "declining": [f for f in feature_records if f["quadrant"] in ("Initial State or Phase Out", "Phased Out / Sunset Tech")][:8],
     }
 
     # Single-Generation Trim-Level Distribution Proxy (F06)
@@ -2291,7 +2357,7 @@ def compute_model_progression(
         "ladder": ladder,
         "quadrants": quadrants,
         "innovations_by_gen": {k: v[:8] for k, v in innovations_by_gen.items()},
-        "features": feature_records
+        "features": [f for f in feature_records if not (f.get("rate_curr", 0.0) == 0.0 and f.get("peer_max_rate", 0.0) == 0.0)]
     }
 
 
@@ -2366,7 +2432,7 @@ def format_historical_progression_report(result: Dict[str, Any]) -> str:
                 fc = f"₹{item['floor_curr']}L" if item.get('floor_curr') else "N/A"
                 pdrop = f"-{item['price_drop_pct']:.1f}%" if item.get('price_drop_pct') else "0.0%"
                 real_chg = f"{item.get('real_change_pct'):+.1f}%" if item.get('real_change_pct') is not None else ""
-                genuine_tag = f"✓ Genuine Real Drop ({real_chg})" if item.get('is_genuine_democratization') else (f"Nominal only ({real_chg})" if item.get('real_change_pct') is not None else "")
+                genuine_tag = f"Genuine Real Drop ({real_chg})" if item.get('is_genuine_democratization') else (f"Nominal only ({real_chg})" if item.get('real_change_pct') is not None else "")
                 lines.append(f"{fname:<30} {fb:>11} {fc:>13} {pdrop:>13}  {genuine_tag}")
         else:
             lines.append("  No qualifying democratization ladder entries found.")

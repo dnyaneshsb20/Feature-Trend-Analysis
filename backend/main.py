@@ -20,6 +20,14 @@ from segment_wise import (
     get_feature_categories,
     compute_segment_trends
 )
+from price_model_wise import (
+    get_available_price_models,
+    compute_model_price_progression
+)
+from price_segment_wise import (
+    get_available_price_segments,
+    compute_segment_price_trends
+)
 from common import get_historical_db_connection
 
 app = FastAPI(
@@ -73,6 +81,29 @@ class SegmentDataRequest(BaseModel):
     variant_filter: Optional[Dict[str, Any]] = None
 
 
+class PriceModelsRequest(BaseModel):
+    company: Optional[str] = "TATA"
+    vehicle_type: Optional[str] = "ICE"
+
+
+class PriceModelDataRequest(BaseModel):
+    model_name: str
+    company: Optional[str] = "TATA"
+    vehicle_type: Optional[str] = "ICE"
+    fuel: Optional[str] = None
+    transmission: Optional[str] = None
+
+
+class PriceSegmentsRequest(BaseModel):
+    vehicle_type: Optional[str] = "ICE"
+
+
+class PriceSegmentDataRequest(BaseModel):
+    segment: Optional[str] = None
+    segment_name: Optional[str] = None
+    vehicle_type: Optional[str] = "ICE"
+
+
 # --- API Routes ---
 
 @app.get("/")
@@ -122,7 +153,7 @@ def api_get_categories(req: Optional[CategoriesRequest] = None):
             categories = get_categories_for_model(
                 cursor=cursor,
                 model_name=model_name,
-                company_name=company,
+                company=company,
                 vehicle_type=vehicle_type
             )
             conn.close()
@@ -208,6 +239,94 @@ def api_get_segment_data(req: SegmentDataRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ============================================================================
+# PRICE TREND ANALYSIS ENDPOINTS
+# ============================================================================
+
+@app.post("/price-trends/models")
+def api_get_price_models(req: Optional[PriceModelsRequest] = None):
+    """
+    Returns available models with price range metrics and generation counts.
+    """
+    try:
+        company = req.company if req and req.company else "TATA"
+        vehicle_type = req.vehicle_type if req and req.vehicle_type else "ICE"
+        models = get_available_price_models(company=company, vehicle_type=vehicle_type)
+        return {
+            "status": "success",
+            "company": company,
+            "vehicle_type": vehicle_type,
+            "models": models
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/price-trends/model-data")
+def api_get_price_model_data(req: PriceModelDataRequest):
+    """
+    Returns generational price trajectories, current showroom variant ladder,
+    competitor head-to-head benchmarking, and inflation context.
+    """
+    try:
+        result = compute_model_price_progression(
+            model_name=req.model_name,
+            company=req.company or "TATA",
+            vehicle_type=req.vehicle_type or "ICE",
+            fuel_filter=req.fuel,
+            transmission_filter=req.transmission
+        )
+        if "error" in result:
+            return {"status": "error", "message": result["error"], "data": result}
+        return {
+            "status": "success",
+            "data": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/price-trends/segments")
+def api_get_price_segments(req: Optional[PriceSegmentsRequest] = None):
+    """
+    Returns available vehicle segments with overall price bounds.
+    """
+    try:
+        v_type = req.vehicle_type if req and req.vehicle_type else "ICE"
+        segments = get_available_price_segments(vehicle_type=v_type)
+        return {
+            "status": "success",
+            "segments": segments
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/price-trends/segment-data")
+def api_get_price_segment_data(req: PriceSegmentDataRequest):
+    """
+    Returns macro segment price bands, brand positioning spectrum,
+    historical price band evolution, value density index, and upcoming disruption radar.
+    """
+    try:
+        seg_name = req.segment or req.segment_name
+        if not seg_name:
+            raise HTTPException(status_code=400, detail="segment or segment_name is required")
+        result = compute_segment_price_trends(
+            segment_name=seg_name,
+            vehicle_type=req.vehicle_type or "ICE"
+        )
+        if "error" in result:
+            return {"status": "error", "message": result["error"], "data": result}
+        return {
+            "status": "success",
+            "data": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Updated transmission filtering support
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

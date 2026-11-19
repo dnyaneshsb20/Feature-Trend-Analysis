@@ -17,18 +17,24 @@ NEGATIVE_VALUES = {
     'no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil', 'optional'
 }
 
+SPEC_CATEGORIES_TO_EXCLUDE = {
+    'dimensions & capacity',
+    'dimensions & stance',
+    'engine & transmission',
+    'engine & powertrain',
+    'fuel & performance',
+    'suspension, steering & brakes',
+    'wheels & tyres'
+}
+
 ICE_FEATURE_CATEGORIES = [
-    'Engine & Transmission',
-    'Fuel & Performance',
-    'Suspension, Steering & Brakes',
-    'Dimensions & Capacity',
-    'Comfort & Convenience',
-    'Interior',
-    'Exterior',
-    'Safety',
-    'Entertainment & Communication',
     'ADAS Feature',
-    'Advance Internet Feature'
+    'Advance Internet Feature',
+    'Comfort & Convenience',
+    'Entertainment & Communication',
+    'Exterior',
+    'Interior',
+    'Safety'
 ]
 
 EV_FEATURE_CATEGORIES = ICE_FEATURE_CATEGORIES + ['Charging']
@@ -90,7 +96,10 @@ EXCLUDED_ATTRIBUTES = {
     'acceleration 0-60kmph', 'petrol mileage arai',
     'diesel mileage arai', 'shock absorbers type',
     'foldable rear seat', 'central console armrest', 'parking sensors',
-    'usb charger', 'inbuilt apps'
+    'usb charger', 'inbuilt apps',
+    'centrally mounted fuel tank', 'front impact beams', 'side impact beams',
+    'crash sensor', 'engine check warning', 'low fuel warning light', 'rear seat belts',
+    'power door locks'
 }
 
 TEST_TRACK_NOISE = {
