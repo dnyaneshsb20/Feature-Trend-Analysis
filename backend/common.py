@@ -522,7 +522,7 @@ def _union_alias_rates(
     table_f = "features" if is_live else "historical_features"
     placeholders = ",".join(["?"] * len(alias_group_names))
     cursor.execute(f"""
-        SELECT COUNT(DISTINCT v.variant_id) as union_count, MIN(v.price_lakhs) as min_floor
+        SELECT COUNT(DISTINCT v.variant_id) as union_count, MIN(v.price_lakhs) as min_floor, v.variant_name as min_variant
         FROM {table_v} v
         JOIN {table_vf} vf ON v.variant_id = vf.variant_id
         JOIN {table_f} f ON vf.feature_id = f.feature_id
@@ -535,7 +535,8 @@ def _union_alias_rates(
     if row and row[0]:
         union_count = row[0]
         min_floor = row[1]
+        min_variant = row[2] if len(row) > 2 else None
         union_rate = round((union_count / total_variants) * 100, 1) if total_variants > 0 else 0.0
-        return union_rate, union_count, round(min_floor, 2) if min_floor else None
-    return None, 0, None
+        return union_rate, union_count, round(min_floor, 2) if min_floor else None, min_variant
+    return None, 0, None, None
 

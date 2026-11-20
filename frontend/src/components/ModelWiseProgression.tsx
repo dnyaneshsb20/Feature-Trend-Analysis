@@ -140,7 +140,7 @@ interface FeatureRecord {
   peer_min_rate?: number;
   delta_vs_peer_avg?: number;
   competitive_status?: "lead" | "lag" | "parity";
-  feature_tier?: "standard" | "differentiating" | "emerging";
+  feature_tier?: "standard" | "differentiating" | "differentiator" | "emerging";
   competitor_rates?: {
     [rivalName: string]: {
       company_name: string;
@@ -297,7 +297,7 @@ interface Props {
 const getPriceFloorInfo = (f: FeatureRecord, targetModelName?: string) => {
   let floor = f.floor_curr;
   let winner = f.floor_winner_curr;
-  let isCompCheaper = f.is_competitor_floor ?? (winner ? !winner.startsWith("TATA") : false);
+  let isCompCheaper = f.is_competitor_floor ?? false;
   const tataFloor = f.tata_floor_curr ?? null;
 
   // Resilient fallback if floor_winner_curr is missing or wasn't set by backend
@@ -311,8 +311,7 @@ const getPriceFloorInfo = (f: FeatureRecord, targetModelName?: string) => {
       if (rf != null && rf > 0 && rate > 0) {
         if (bestRivalFloor === null || rf < bestRivalFloor) {
           bestRivalFloor = rf;
-          const co = (rData.company_name || "").replace("MARUTI SUZUKI", "MARUTI").trim();
-          bestRivalModel = `${co} ${rName}`.trim();
+          bestRivalModel = (rData as any).current_variant || rName;
         }
       }
     });
@@ -324,17 +323,20 @@ const getPriceFloorInfo = (f: FeatureRecord, targetModelName?: string) => {
       isCompCheaper = true;
     } else if (tf !== null) {
       floor = tf;
-      winner = `TATA ${targetModelName || ""}`.trim();
+      winner = (f as any).floor_variant_curr || targetModelName || "";
       isCompCheaper = false;
     }
   }
 
   // Ensure winner always has a clear model label whenever floor is present
   if (!winner && floor != null) {
-    winner = `TATA ${targetModelName || ""}`.trim();
+    winner = (f as any).floor_variant_curr || targetModelName || "";
     isCompCheaper = false;
-  } else if (winner && winner.startsWith("TATA")) {
-    isCompCheaper = false;
+  }
+
+  // Strip brand prefixes (e.g. 'TATA ', 'MARUTI SUZUKI ', etc.) so it only displays Car Name + Variant
+  if (winner) {
+    winner = winner.replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "").trim();
   }
 
   return {
@@ -1575,17 +1577,17 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           {/* Classification Tier */}
                           <td className="py-2 px-2 text-center whitespace-nowrap">
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${f.feature_tier === "standard" || f.is_baseline
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${f.feature_tier === "standard"
                                 ? "bg-slate-100 text-slate-700 border-slate-300"
-                                : f.feature_tier === "differentiating"
+                                : f.feature_tier === "differentiating" || f.feature_tier === "differentiator"
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-amber-50 text-amber-700 border-amber-200"
                                 }`}
                             >
-                              {f.feature_tier === "standard" || f.is_baseline
+                              {f.feature_tier === "standard"
                                 ? "Standard"
-                                : f.feature_tier === "differentiating"
-                                  ? "Differentiating"
+                                : f.feature_tier === "differentiating" || f.feature_tier === "differentiator"
+                                  ? "Differentiator"
                                   : "Emerging"}
                             </span>
                           </td>
@@ -1672,8 +1674,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                               if (!info.floor) {
                                 return <span className="text-slate-400 font-normal">—</span>;
                               }
-                              const isComp = info.isCompCheaper && info.winner && !info.winner.startsWith("TATA");
-                              const winnerLabel = info.winner || `TATA ${data?.model_name || selectedModel}`;
+                              const isComp = info.isCompCheaper;
+                              const winnerLabel = (info.winner || data?.model_name || selectedModel || "")
+                                .replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "")
+                                .trim();
 
                               return (
                                 <div className="flex items-center justify-center">
@@ -1686,8 +1690,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                     title={
                                       isComp
                                         ? info.tataFloor
-                                          ? `Competitor price floor: ₹${info.floor.toFixed(2)}L (${winnerLabel}) vs Tata ${data?.model_name || selectedModel}: ₹${info.tataFloor.toFixed(2)}L`
-                                          : `Available in competitor at ₹${info.floor.toFixed(2)}L (${winnerLabel}) — Not offered on Tata ${data?.model_name || selectedModel}`
+                                          ? `Competitor price floor: ₹${info.floor.toFixed(2)}L (${winnerLabel}) vs ${data?.model_name || selectedModel}: ₹${info.tataFloor.toFixed(2)}L`
+                                          : `Available in competitor at ₹${info.floor.toFixed(2)}L (${winnerLabel}) — Not offered on ${data?.model_name || selectedModel}`
                                         : `Lowest entry price in segment offered by ${winnerLabel} (₹${info.floor.toFixed(2)}L)`
                                     }
                                   >

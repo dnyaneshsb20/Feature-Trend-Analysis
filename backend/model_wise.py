@@ -84,6 +84,29 @@ def _detect_model_year_range_from_variants(cursor, model_id: int, default_range:
     return default_range
 
 
+def _format_car_variant(model_name: str, raw_variant: Optional[str]) -> str:
+    """Format raw variant name into 'Car Name Variant' (e.g. 'Tiago Creative', 'Swift VXi') without brand prefixes."""
+    if not raw_variant:
+        return (model_name or "").strip()
+    v = raw_variant.strip()
+    # Strip leading brand names
+    v = re.sub(r'^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+', '', v, flags=re.IGNORECASE)
+    # Strip year ranges like '2020-2026 ', '2024-2026 '
+    v = re.sub(r'\b\d{4}-\d{4}\b\s*', '', v)
+    # Strip internal brand mentions
+    v = re.sub(r'\b(Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
+    m_clean = (model_name or "").strip()
+    # Remove duplicate model words like 'Swift Swift'
+    if m_clean:
+        v = re.sub(rf'\b{re.escape(m_clean)}\s+{re.escape(m_clean)}\b', m_clean, v, flags=re.IGNORECASE)
+        # Ensure it starts with car name
+        if not v.lower().startswith(m_clean.lower()):
+            v = f"{m_clean} {v}"
+    # Normalize spaces
+    v = re.sub(r'\s+', ' ', v).strip()
+    return v
+
+
 
 def _get_tier_rates_for_feature(
     cursor: sqlite3.Cursor, 
@@ -190,7 +213,7 @@ def _inject_model_synthetic_features(
 
     # 1. 6+ Airbags - Count >= 6 only (F05)
     cursor.execute(f"""
-        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs)
+        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs), v.variant_name
         FROM {table_v} v
         JOIN {table_vf} vf ON v.variant_id = vf.variant_id
         JOIN {table_f} f ON vf.feature_id = f.feature_id
@@ -207,12 +230,13 @@ def _inject_model_synthetic_features(
             "category": "Safety",
             "rate": pct,
             "equipped": row[0],
-            "floor_price": round(row[1], 2) if row[1] else None
+            "floor_price": round(row[1], 2) if row[1] else None,
+            "floor_variant": row[2] if len(row) > 2 else None
         }
 
     # 2. Large Touchscreen (>=10-inch)
     cursor.execute(f"""
-        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs)
+        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs), v.variant_name
         FROM {table_v} v
         JOIN {table_vf} vf ON v.variant_id = vf.variant_id
         JOIN {table_f} f ON vf.feature_id = f.feature_id
@@ -233,7 +257,8 @@ def _inject_model_synthetic_features(
             "category": "Entertainment & Communication",
             "rate": pct,
             "equipped": row[0],
-            "floor_price": round(row[1], 2) if row[1] else None
+            "floor_price": round(row[1], 2) if row[1] else None,
+            "floor_variant": row[2] if len(row) > 2 else None
         }
 
     # 3. Universal Automotive Baseline: Power Windows
@@ -631,7 +656,7 @@ def _compute_detailed_competitor_trends(
 
                 if fname == '6+ Airbags (Standard / Curtain)':
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -641,7 +666,7 @@ def _compute_detailed_competitor_trends(
                     """, [mid])
                 elif fname == 'Large Touchscreen (≥10-inch)':
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -655,7 +680,7 @@ def _compute_detailed_competitor_trends(
                     """, [mid])
                 else:
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
@@ -666,6 +691,7 @@ def _compute_detailed_competitor_trends(
                 q_row = cursor.fetchone()
                 eq_cnt = q_row[0] if q_row else 0
                 fl_val = round(q_row[1], 2) if (q_row and q_row[1] is not None) else None
+                fl_variant = q_row[2] if (q_row and q_row[1] is not None and len(q_row) > 2) else None
                 g_rate = round((eq_cnt / tot_v) * 100, 1) if tot_v > 0 else 0.0
 
                 r_rates_by_gen[g["year_range"]] = g_rate
@@ -678,6 +704,7 @@ def _compute_detailed_competitor_trends(
                 })
                 curr_rate = g_rate
                 curr_floor = fl_val
+                curr_variant = fl_variant
 
             comp_rates_dict[r_name] = {
                 "company_name": r["company_name"],
@@ -685,6 +712,7 @@ def _compute_detailed_competitor_trends(
                 "launch_year": r["launch_year"],
                 "current_rate": curr_rate,
                 "current_floor": curr_floor,
+                "current_variant": curr_variant,
                 "rates_by_gen": r_rates_by_gen,
                 "rates_by_year": r_rates_by_year
             }
@@ -701,32 +729,35 @@ def _compute_detailed_competitor_trends(
         f["competitor_rates"] = comp_rates_dict
         f["timeline_series"] = rival_series_list
 
-        # Segment-wide Price Floor and Winner Determination (e.g. "7.5 L KIA Sonet" or "7.4 L TATA Nexon")
+        # Segment-wide Price Floor and Winner Determination (e.g. "Tiago Creative" or "Swift VXi")
         tata_floor = f.get("floor_curr")
+        tata_var = f.get("floor_variant_curr")
         f["tata_floor_curr"] = tata_floor
+
+        tata_label = _format_car_variant(model_name, tata_var)
 
         floor_candidates = []
         if tata_floor is not None and tata_floor > 0 and f.get("rate_curr", 0) > 0:
-            floor_candidates.append((tata_floor, f"TATA {model_name}"))
+            floor_candidates.append((tata_floor, tata_label, False))
 
         for r_name, c_data in comp_rates_dict.items():
             rf = c_data.get("current_floor")
+            rv = c_data.get("current_variant")
             if rf is not None and rf > 0 and c_data.get("current_rate", 0) > 0:
-                co_label = str(c_data.get("company_name", "")).strip().upper()
-                co_short = "MARUTI" if "MARUTI" in co_label else co_label
-                floor_candidates.append((rf, f"{co_short} {r_name}"))
+                r_label = _format_car_variant(r_name, rv)
+                floor_candidates.append((rf, r_label, True))
 
         if floor_candidates:
             # Sort by lowest price floor; if equal, prioritize Tata
-            floor_candidates.sort(key=lambda x: (x[0], 0 if "TATA" in x[1] else 1))
-            best_floor, best_winner = floor_candidates[0]
+            floor_candidates.sort(key=lambda x: (x[0], 1 if x[2] else 0))
+            best_floor, best_winner, is_comp = floor_candidates[0]
             f["floor_curr"] = best_floor
             f["floor_winner_curr"] = best_winner
-            f["is_competitor_floor"] = not best_winner.startswith("TATA")
+            f["is_competitor_floor"] = is_comp
         else:
             if tata_floor is not None and tata_floor > 0:
                 f["floor_curr"] = tata_floor
-                f["floor_winner_curr"] = f"TATA {model_name}"
+                f["floor_winner_curr"] = tata_label
                 f["is_competitor_floor"] = False
             else:
                 f["floor_curr"] = None
@@ -754,11 +785,28 @@ def _compute_detailed_competitor_trends(
         else:
             comp_status = "parity"
 
-        # Classification tier: Only active features with presence can be standard
-        if (tata_curr >= 95.0 and peer_avg >= 90.0) or (f.get("is_baseline") and (tata_curr >= 50.0 or peer_avg >= 50.0)):
+        # Classification tier logic:
+        # 1. Standard: Ubiquitous baseline across the segment where both Tata and peers offer it widely,
+        #    or regulatory/safety baseline with small disparity.
+        is_both_high = (tata_curr >= 70.0 and peer_avg >= 70.0) or (tata_curr >= 80.0 and peer_avg >= 60.0) or (peer_avg >= 80.0 and tata_curr >= 60.0)
+        is_baseline_standard = bool(f.get("is_baseline")) and (tata_curr >= 40.0 or peer_avg >= 40.0) and abs(lead_gap) < 25.0
+
+        # 2. Differentiator: Creates a distinct competitive separation/advantage/gap between Tata and peers:
+        #    - Tata offers it and NO competitor offers it (Exclusive Tata USP)
+        #    - Competitor offers it and Tata does NOT (Competitor Exclusive / Tata Gap)
+        #    - Or a substantial gap exists between Tata and peer average (|lead_gap| >= 15.0)
+        is_exclusive_tata = (tata_curr > 0.0 and peer_max == 0.0)
+        is_exclusive_comp = (tata_curr == 0.0 and peer_max > 0.0)
+        is_significant_delta = abs(lead_gap) >= 15.0
+
+        if is_both_high and abs(lead_gap) < 25.0:
             f_tier = "standard"
-        elif tata_curr >= 35.0 or peer_avg >= 35.0:
+        elif is_baseline_standard:
+            f_tier = "standard"
+        elif is_exclusive_tata or is_exclusive_comp or is_significant_delta:
             f_tier = "differentiating"
+        elif tata_curr >= 60.0 and peer_avg >= 50.0:
+            f_tier = "standard"
         else:
             f_tier = "emerging"
 
@@ -1754,7 +1802,8 @@ def compute_model_progression(
                 SELECT f.feature_id, f.feature_name, fc.category_name,
                        GROUP_CONCAT(DISTINCT vf.feature_value) as raw_vals_str,
                        COUNT(DISTINCT v.variant_id) as eq_count,
-                       MIN(v.price_lakhs) as floor_price
+                       MIN(v.price_lakhs) as floor_price,
+                       v.variant_name as floor_variant
                 FROM variants v
                 JOIN variant_features vf ON v.variant_id = vf.variant_id
                 JOIN features f ON vf.feature_id = f.feature_id
@@ -1770,7 +1819,8 @@ def compute_model_progression(
                 SELECT f.feature_id, f.feature_name, fc.category_name,
                        GROUP_CONCAT(DISTINCT vf.feature_value) as raw_vals_str,
                        COUNT(DISTINCT v.variant_id) as eq_count,
-                       MIN(v.price_lakhs) as floor_price
+                       MIN(v.price_lakhs) as floor_price,
+                       v.variant_name as floor_variant
                 FROM historical_variants v
                 JOIN historical_variant_features vf ON v.variant_id = vf.variant_id
                 JOIN historical_features f ON vf.feature_id = f.feature_id
@@ -1796,25 +1846,28 @@ def compute_model_progression(
 
             pct = round((r["eq_count"] / total_v) * 100, 1) if total_v > 0 else 0.0
             fl_price = round(r["floor_price"], 2) if r["floor_price"] else None
+            fl_variant = r["floor_variant"] if "floor_variant" in r.keys() else None
 
             # If normalized name already exists, pick highest equipped
             if fname in gen_feature_map[g_idx]:
                 if pct > gen_feature_map[g_idx][fname]["rate"]:
                     gen_feature_map[g_idx][fname]["rate"] = pct
                     gen_feature_map[g_idx][fname]["floor_price"] = fl_price
+                    gen_feature_map[g_idx][fname]["floor_variant"] = fl_variant
             else:
                 gen_feature_map[g_idx][fname] = {
                     "feature_id": r["feature_id"],
                     "category": r["category_name"],
                     "rate": pct,
                     "equipped": r["eq_count"],
-                    "floor_price": fl_price
+                    "floor_price": fl_price,
+                    "floor_variant": fl_variant
                 }
 
         # Apply Canonical Alias Union (F04)
         is_live_gen = g.get("is_live", False)
         for canonical_name, alias_names in ALIAS_GROUPS.items():
-            u_rate, u_count, u_floor = _union_alias_rates(c, mid, total_v, alias_names, v_clause, v_params, is_live=is_live_gen)
+            u_rate, u_count, u_floor, u_variant = _union_alias_rates(c, mid, total_v, alias_names, v_clause, v_params, is_live=is_live_gen)
             if u_rate is not None and u_count > 0:
                 cat = CANONICAL_CATEGORY_MAP.get(canonical_name)
                 fid = 999900
@@ -1838,7 +1891,8 @@ def compute_model_progression(
                     "category": cat,
                     "rate": u_rate,
                     "equipped": u_count,
-                    "floor_price": u_floor
+                    "floor_price": u_floor,
+                    "floor_variant": u_variant
                 }
 
         # Add synthetic specification features for this generation (F05)
@@ -1868,6 +1922,7 @@ def compute_model_progression(
 
         rates_by_gen = {}
         floors_by_gen = {}
+        floor_variants_by_gen = {}
         category = "Other"
 
         for g in generations:
@@ -1877,10 +1932,12 @@ def compute_model_progression(
             if g_data:
                 rates_by_gen[g_label] = g_data["rate"]
                 floors_by_gen[g_label] = g_data["floor_price"]
+                floor_variants_by_gen[g_label] = g_data.get("floor_variant")
                 category = g_data["category"]
             else:
                 rates_by_gen[g_label] = 0.0
                 floors_by_gen[g_label] = None
+                floor_variants_by_gen[g_label] = None
 
         if category_filter and category_filter not in ["All Categories", "All", "", None]:
             if category.lower().strip() != category_filter.lower().strip():
@@ -1904,6 +1961,7 @@ def compute_model_progression(
 
         floor_first = floors_by_gen[generations[0]["gen_label"]]
         floor_latest = floors_by_gen[generations[-1]["gen_label"]]
+        floor_variant_latest = floor_variants_by_gen.get(generations[-1]["gen_label"])
 
         price_drop_pct = None
         if floor_first and floor_latest and floor_first > 0 and floor_first > floor_latest:
@@ -2071,6 +2129,7 @@ def compute_model_progression(
             "superseded_by": superseded_by,
             "floor_base": floor_first,
             "floor_curr": floor_latest,
+            "floor_variant_curr": floor_variant_latest,
             "price_drop_pct": price_drop_pct,
             "introduced_in": introduced_gen_label,
             "lifecycle": lifecycle,

@@ -59,9 +59,9 @@ except (ImportError, ValueError):
     )
 
 try:
-    from .model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS
+    from .model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS, _format_car_variant
 except (ImportError, ValueError):
-    from model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS
+    from model_wise import _extract_current_model_specs, VERIFIED_OEM_SPECS, _format_car_variant
 
 def get_available_segments(vehicle_type: Optional[str] = "ICE") -> List[str]:
     conn = get_historical_db_connection()
@@ -204,6 +204,8 @@ def _build_segment_feature_record(
     floors = {}
     floor_winners = {}
     floor_is_tata = {}
+    tata_floors = {}
+    tata_floor_winners = {}
     tata_rates = {}
     comp_rates = {}
 
@@ -214,6 +216,8 @@ def _build_segment_feature_record(
             floors[y] = None
             floor_winners[y] = None
             floor_is_tata[y] = False
+            tata_floors[y] = None
+            tata_floor_winners[y] = None
             tata_rates[y] = 0.0
             comp_rates[y] = 0.0
             continue
@@ -226,20 +230,34 @@ def _build_segment_feature_record(
                 year_variant_map[y][vid]["price"],
                 year_variant_map[y][vid]["company"],
                 year_variant_map[y][vid]["model"],
-                year_variant_map[y][vid]["is_tata"]
+                year_variant_map[y][vid]["is_tata"],
+                year_variant_map[y][vid].get("variant")
             )
             for vid in y_equipped if year_variant_map[y][vid]["price"] and year_variant_map[y][vid]["price"] > 0
         ]
         if y_prices:
             min_item = min(y_prices, key=lambda x: x[0])
             floors[y] = round(min_item[0], 2)
-            comp_clean = (min_item[1] or "").replace("MARUTI SUZUKI", "MARUTI").strip()
-            floor_winners[y] = f"{comp_clean} {min_item[2]}".strip()
+            raw_vname = min_item[4] if len(min_item) > 4 else min_item[2]
+            v_clean = _format_car_variant(min_item[2], raw_vname)
+            floor_winners[y] = v_clean
             floor_is_tata[y] = bool(min_item[3])
+
+            tata_prices = [p for p in y_prices if p[3]]
+            if tata_prices:
+                min_tata = min(tata_prices, key=lambda x: x[0])
+                tata_floors[y] = round(min_tata[0], 2)
+                raw_tata_vname = min_tata[4] if len(min_tata) > 4 else min_tata[2]
+                tata_floor_winners[y] = _format_car_variant(min_tata[2], raw_tata_vname)
+            else:
+                tata_floors[y] = None
+                tata_floor_winners[y] = None
         else:
             floors[y] = None
             floor_winners[y] = None
             floor_is_tata[y] = False
+            tata_floors[y] = None
+            tata_floor_winners[y] = None
 
         t_denom = len(tata_variants_year[y])
         t_eq = len([vid for vid in tata_variants_year[y] if vid in eq_variants])
@@ -350,6 +368,8 @@ def _build_segment_feature_record(
         "floor_curr_year": f_curr_year,
         "floor_winner_curr": floor_winners.get(curr_year) or (floor_winners.get(f_curr_year) if f_curr_year else None),
         "is_competitor_floor": not (floor_is_tata.get(curr_year) if curr_year in floor_is_tata else floor_is_tata.get(f_curr_year, False)),
+        "tata_floor_curr": tata_floors.get(curr_year) or (tata_floors.get(f_curr_year) if f_curr_year else None),
+        "tata_floor_winner_curr": tata_floor_winners.get(curr_year) or (tata_floor_winners.get(f_curr_year) if f_curr_year else None),
         "price_drop_pct": price_drop_pct,
         "momentum_score": momentum_score,
         "lifecycle": lifecycle,

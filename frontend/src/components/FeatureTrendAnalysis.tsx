@@ -17,7 +17,8 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 pt-1.5 pb-4 animate-fadeIn">
-      {/* 1. PRIMARY ANALYSIS MODULE TOGGLE (FULL WIDTH OUTSIDE THE CARD) */}
+      {/* 1. PRIMARY ANALYSIS MODULE TOGGLE (Commented out to temporarily disable Price Trend Analysis) */}
+      {/*
       <div className="w-full bg-slate-100 p-1.5 rounded-xl border border-slate-200 mb-3.5 grid grid-cols-2 gap-1.5 shadow-2xs">
         <button
           onClick={() => setAnalysisModule("features")}
@@ -42,6 +43,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           Price Trend Analysis
         </button>
       </div>
+      */}
 
       {/* 2. SUB-HEADER CARD (TITLE, DESCRIPTION & VIEW MODE TOGGLE) */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4 pb-3 border-b-2 border-blue-600 bg-white p-3 rounded-xl shadow-xs">

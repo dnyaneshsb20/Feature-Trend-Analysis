@@ -81,122 +81,49 @@ const SPEC_CATEGORIES_TO_EXCLUDE = new Set([
 
 const parseFloorWinner = (f: FeatureRecord, defaultTataModel?: string | null) => {
   if (!f.floor_curr) {
-    return { floor: null, label: "", isTata: true };
+    return { floor: null, label: "", isTata: true, tataFloor: null, tataWinner: "" };
   }
 
-  const TATA_MODELS = ["HARRIER", "SAFARI", "NEXON", "CURVV", "ALTROZ", "TIAGO", "TIGOR", "PUNCH"];
-  const COMPETITOR_MAP: [string, string][] = [
-    ["SCORPIO-N", "MAHINDRA Scorpio-N"],
-    ["SCORPIO", "MAHINDRA Scorpio"],
-    ["XUV 7XO", "MAHINDRA XUV 7XO"],
-    ["XUV700", "MAHINDRA XUV 7XO"],
-    ["XUV 3XO", "MAHINDRA 3XO"],
-    ["3XO", "MAHINDRA 3XO"],
-    ["THAR", "MAHINDRA Thar"],
-    ["BOLERO", "MAHINDRA Bolero"],
-    ["ALCAZAR", "HYUNDAI Alcazar"],
-    ["CRETA", "HYUNDAI Creta"],
-    ["VENUE", "HYUNDAI Venue"],
-    ["VERNA", "HYUNDAI Verna"],
-    ["GRAND I10", "HYUNDAI Grand i10 Nios"],
-    ["I10", "HYUNDAI Grand i10 Nios"],
-    ["I20", "HYUNDAI i20"],
-    ["EXTER", "HYUNDAI Exter"],
-    ["COMPASS", "JEEP Compass"],
-    ["MERIDIAN", "JEEP Meridian"],
-    ["HECTOR PLUS", "MG Hector Plus"],
-    ["HECTOR", "MG Hector"],
-    ["ASTOR", "MG Astor"],
-    ["ZS EV", "MG ZS EV"],
-    ["BREZZA", "MARUTI Brezza"],
-    ["GRAND VITARA", "MARUTI Grand Vitara"],
-    ["FRONX", "MARUTI Fronx"],
-    ["BALENO", "MARUTI Baleno"],
-    ["SWIFT", "MARUTI Swift"],
-    ["CELERIO", "MARUTI Celerio"],
-    ["DZIRE", "MARUTI Dzire"],
-    ["WAGON R", "MARUTI Wagon R"],
-    ["ERTIGA", "MARUTI Ertiga"],
-    ["XL6", "MARUTI XL6"],
-    ["SELTOS", "KIA Seltos"],
-    ["SONET", "KIA Sonet"],
-    ["CARENS", "KIA Carens"],
-    ["EV6", "KIA EV6"],
-    ["ELEVATE", "HONDA Elevate"],
-    ["CITY", "HONDA City"],
-    ["AMAZE", "HONDA Amaze"],
-    ["HYRYDER", "TOYOTA Hyryder"],
-    ["INNOVA", "TOYOTA Innova"],
-    ["FORTUNER", "TOYOTA Fortuner"],
-    ["GLANZA", "TOYOTA Glanza"],
-    ["TAISOR", "TOYOTA Taisor"],
-    ["KUSHAQ", "SKODA Kushaq"],
-    ["SLAVIA", "SKODA Slavia"],
-    ["TAIGUN", "VOLKSWAGEN Taigun"],
-    ["VIRTUS", "VOLKSWAGEN Virtus"],
-    ["KIGER", "RENAULT Kiger"],
-    ["MAGNITE", "NISSAN Magnite"]
-  ];
+  const TATA_MODELS = ["HARRIER", "SAFARI", "NEXON", "CURVV", "ALTROZ", "TIAGO", "TIGOR", "PUNCH", "SIERRA"];
+  let winner = (f.floor_winner_curr || "").trim();
+  const rawUpper = winner.toUpperCase();
 
-  const raw = (f.floor_winner_curr || "").trim();
-  const rawUpper = raw.toUpperCase();
-
-  // 1. Check if it's a Tata vehicle
   let isTata = false;
-  let matchedTataModel: string | null = null;
-
-  for (const tm of TATA_MODELS) {
-    if (rawUpper.includes(tm)) {
-      isTata = true;
-      matchedTataModel = tm.charAt(0) + tm.slice(1).toLowerCase();
-      break;
+  if ((f as any).is_competitor_floor !== undefined) {
+    isTata = !(f as any).is_competitor_floor;
+  } else {
+    for (const tm of TATA_MODELS) {
+      if (rawUpper.includes(tm)) {
+        isTata = true;
+        break;
+      }
     }
   }
 
-  if (!isTata && rawUpper.startsWith("TATA")) {
-    isTata = true;
-    matchedTataModel = defaultTataModel || "Nexon";
+  if (!winner) {
+    winner = defaultTataModel || "Nexon";
   }
 
-  if (isTata) {
-    const modelName = matchedTataModel || defaultTataModel || "Harrier";
-    return {
-      floor: f.floor_curr,
-      label: `TATA ${modelName}`,
-      isTata: true
-    };
-  }
+  // Strip OEM prefix if present so only Car Name and Variant are displayed
+  let label = winner
+    .replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "")
+    .replace(/\b\d{4}-\d{4}\b\s*/g, "")
+    .trim();
 
-  // 2. Check if it's a known competitor
-  for (const [kw, formattedLabel] of COMPETITOR_MAP) {
-    if (rawUpper.includes(kw)) {
-      return {
-        floor: f.floor_curr,
-        label: formattedLabel,
-        isTata: false
-      };
-    }
-  }
+  // Extract Tata floor & winner for VS comparison
+  let tataFloor = (f as any).tata_floor_curr ?? (isTata ? f.floor_curr : null);
+  let rawTataWinner = ((f as any).tata_floor_winner_curr || (isTata ? label : "")).trim();
+  let tataWinner = rawTataWinner
+    .replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "")
+    .replace(/\b\d{4}-\d{4}\b\s*/g, "")
+    .trim();
 
-  // 3. Fallback: if raw is present, take only first two words and strip variant
-  if (raw) {
-    const parts = raw.split(" ").filter(Boolean);
-    const cleanComp = (parts[0] || "").replace("MARUTI SUZUKI", "MARUTI").replace("MG MOTOR", "MG").toUpperCase();
-    const cleanMod = parts[1] || "";
-    const isActuallyTata = cleanComp === "TATA" || TATA_MODELS.includes(cleanMod.toUpperCase());
-    return {
-      floor: f.floor_curr,
-      label: `${cleanComp} ${cleanMod}`.trim(),
-      isTata: isActuallyTata
-    };
-  }
-
-  // 4. Default fallback to Tata anchor model
-  const defaultModel = defaultTataModel || "Vehicle";
   return {
     floor: f.floor_curr,
-    label: `TATA ${defaultModel}`,
-    isTata: true
+    label: label,
+    isTata: isTata,
+    tataFloor: tataFloor,
+    tataWinner: tataWinner
   };
 };
 
@@ -274,6 +201,8 @@ interface FeatureRecord {
   floor_curr: number | null;
   floor_winner_curr?: string | null;
   is_competitor_floor?: boolean;
+  tata_floor_curr?: number | null;
+  tata_floor_winner_curr?: string | null;
   price_drop_pct: number | null;
   momentum_score: number;
   quadrant: string;
@@ -1914,7 +1843,9 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                     }`}
                                   title={
                                     !info.isTata
-                                      ? `Competitor price floor: ₹${info.floor.toFixed(2)}L (${info.label})`
+                                      ? info.tataFloor
+                                        ? `Competitor price floor: ₹${info.floor.toFixed(2)}L (${info.label}) vs ${info.tataWinner || "Tata"}: ₹${info.tataFloor.toFixed(2)}L`
+                                        : `Available in competitor at ₹${info.floor.toFixed(2)}L (${info.label}) — Not offered by Tata in this segment`
                                       : `Lowest entry price in segment offered by ${info.label} (₹${info.floor.toFixed(2)}L)`
                                   }
                                 >
