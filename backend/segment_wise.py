@@ -206,6 +206,8 @@ def _build_segment_feature_record(
     floor_is_tata = {}
     tata_floors = {}
     tata_floor_winners = {}
+    comp_floors = {}
+    comp_floor_winners = {}
     tata_rates = {}
     comp_rates = {}
 
@@ -218,6 +220,8 @@ def _build_segment_feature_record(
             floor_is_tata[y] = False
             tata_floors[y] = None
             tata_floor_winners[y] = None
+            comp_floors[y] = None
+            comp_floor_winners[y] = None
             tata_rates[y] = 0.0
             comp_rates[y] = 0.0
             continue
@@ -252,12 +256,24 @@ def _build_segment_feature_record(
             else:
                 tata_floors[y] = None
                 tata_floor_winners[y] = None
+
+            comp_prices = [p for p in y_prices if not p[3]]
+            if comp_prices:
+                min_comp = min(comp_prices, key=lambda x: x[0])
+                comp_floors[y] = round(min_comp[0], 2)
+                raw_comp_vname = min_comp[4] if len(min_comp) > 4 else min_comp[2]
+                comp_floor_winners[y] = _format_car_variant(min_comp[2], raw_comp_vname)
+            else:
+                comp_floors[y] = None
+                comp_floor_winners[y] = None
         else:
             floors[y] = None
             floor_winners[y] = None
             floor_is_tata[y] = False
             tata_floors[y] = None
             tata_floor_winners[y] = None
+            comp_floors[y] = None
+            comp_floor_winners[y] = None
 
         t_denom = len(tata_variants_year[y])
         t_eq = len([vid for vid in tata_variants_year[y] if vid in eq_variants])
@@ -370,6 +386,8 @@ def _build_segment_feature_record(
         "is_competitor_floor": not (floor_is_tata.get(curr_year) if curr_year in floor_is_tata else floor_is_tata.get(f_curr_year, False)),
         "tata_floor_curr": tata_floors.get(curr_year) or (tata_floors.get(f_curr_year) if f_curr_year else None),
         "tata_floor_winner_curr": tata_floor_winners.get(curr_year) or (tata_floor_winners.get(f_curr_year) if f_curr_year else None),
+        "comp_floor_curr": comp_floors.get(curr_year) or (comp_floors.get(f_curr_year) if f_curr_year else None),
+        "comp_floor_winner_curr": comp_floor_winners.get(curr_year) or (comp_floor_winners.get(f_curr_year) if f_curr_year else None),
         "price_drop_pct": price_drop_pct,
         "momentum_score": momentum_score,
         "lifecycle": lifecycle,
@@ -1087,7 +1105,9 @@ def compute_segment_trends(
                 "selected_rate": f["tata_rate_curr"],
                 "peer_rate": f["comp_rate_curr"],
                 "tata": f["tata_rate_curr"],
-                "comp": f["comp_rate_curr"]
+                "comp": f["comp_rate_curr"],
+                "tata_winner": f.get("tata_floor_winner_curr"),
+                "comp_winner": f.get("comp_floor_winner_curr")
             })
         elif diff <= -5.0:
             tata_gaps.append({
@@ -1097,7 +1117,9 @@ def compute_segment_trends(
                 "selected_rate": f["tata_rate_curr"],
                 "peer_rate": f["comp_rate_curr"],
                 "tata": f["tata_rate_curr"],
-                "comp": f["comp_rate_curr"]
+                "comp": f["comp_rate_curr"],
+                "tata_winner": f.get("tata_floor_winner_curr"),
+                "comp_winner": f.get("comp_floor_winner_curr")
             })
 
     tata_leads.sort(key=lambda x: x["lead"], reverse=True)
@@ -1126,8 +1148,8 @@ def compute_segment_trends(
                 "price_drop_pct": top_democratization["price_drop_pct"]
             } if top_democratization else None,
             "tata_posture": {
-                "leads": tata_leads[:5],
-                "gaps": tata_gaps[:5],
+                "leads": tata_leads,
+                "gaps": tata_gaps,
                 "lead_count": len(tata_leads),
                 "gap_count": len(tata_gaps)
             }

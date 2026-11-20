@@ -90,18 +90,19 @@ def _format_car_variant(model_name: str, raw_variant: Optional[str]) -> str:
         return (model_name or "").strip()
     v = raw_variant.strip()
     # Strip leading brand names
-    v = re.sub(r'^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+', '', v, flags=re.IGNORECASE)
+    v = re.sub(r'^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG MOTOR|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+', '', v, flags=re.IGNORECASE)
     # Strip year ranges like '2020-2026 ', '2024-2026 '
     v = re.sub(r'\b\d{4}-\d{4}\b\s*', '', v)
     # Strip internal brand mentions
-    v = re.sub(r'\b(Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
+    v = re.sub(r'\b(MG MOTOR|MG|Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
     m_clean = (model_name or "").strip()
-    # Remove duplicate model words like 'Swift Swift'
     if m_clean:
-        v = re.sub(rf'\b{re.escape(m_clean)}\s+{re.escape(m_clean)}\b', m_clean, v, flags=re.IGNORECASE)
-        # Ensure it starts with car name
-        if not v.lower().startswith(m_clean.lower()):
-            v = f"{m_clean} {v}"
+        m_regex = re.escape(m_clean).replace(r'\-', r'[-\s]+').replace(r'\ ', r'[-\s]+')
+        v = re.sub(r'^' + m_regex + r'\s*', '', v, flags=re.IGNORECASE)
+        # Strip again in case brand name or model name was repeated
+        v = re.sub(r'^(MG MOTOR|MG|Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
+        v = re.sub(r'^' + m_regex + r'\s*', '', v, flags=re.IGNORECASE)
+        v = f"{m_clean} {v}"
     # Normalize spaces
     v = re.sub(r'\s+', ' ', v).strip()
     return v

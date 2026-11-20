@@ -300,8 +300,8 @@ interface TrendDataResponse {
       price_drop_pct: number;
     } | null;
     tata_posture: {
-      leads: { feature: string; lead: number; tata: number; comp: number }[];
-      gaps: { feature: string; gap: number; tata: number; comp: number }[];
+      leads: { feature: string; lead: number; tata: number; comp: number; tata_winner?: string | null; comp_winner?: string | null }[];
+      gaps: { feature: string; gap: number; tata: number; comp: number; tata_winner?: string | null; comp_winner?: string | null }[];
       lead_count: number;
       gap_count: number;
     };
@@ -1343,17 +1343,133 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5">
-                  <div className="bg-purple-50/80 rounded-lg p-1.5 flex-1 text-center border border-purple-100">
+                  {/* First-Mover Leads with Interactive Hover Popover */}
+                  <div
+                    className="relative group bg-purple-50/80 rounded-lg p-1.5 flex-1 text-center border border-purple-100 hover:bg-purple-100/80 transition-colors cursor-pointer"
+                    title={
+                      data.kpi.tata_posture.leads.length > 0
+                        ? `First-Mover Leads (${data.kpi.tata_posture.lead_count}):\n` +
+                          data.kpi.tata_posture.leads.map((l) => `• ${l.feature}: Tata ${l.tata}% vs Peers ${l.comp}% (+${l.lead}%)`).join("\n")
+                        : "No first-mover leads"
+                    }
+                  >
                     <span className="block text-xl font-black text-purple-700 leading-none mb-0.5">
                       {data.kpi.tata_posture.lead_count}
                     </span>
                     <span className="text-[10px] font-semibold text-purple-900 uppercase tracking-tight">First-Mover Leads</span>
+
+                    {/* Popover on Hover (Light Theme matching site UI) */}
+                    <div className="absolute left-0 top-full pt-1.5 hidden group-hover:flex flex-col z-50 pointer-events-auto">
+                      <div className="w-[390px] max-h-72 overflow-y-auto bg-white text-slate-800 rounded-xl shadow-2xl p-2.5 border border-slate-200 text-xs text-left">
+                        <div className="flex items-center justify-between border-b border-purple-100 pb-1.5 mb-2 bg-purple-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5 sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+                          <span className="font-bold text-purple-900 text-[11px] uppercase tracking-wide">
+                            First-Mover Leads ({data.kpi.tata_posture.lead_count} Features)
+                          </span>
+                          <span className="text-[10px] text-purple-700 font-semibold bg-purple-100/60 px-1.5 py-0.5 rounded">
+                            Tata Advantage
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {data.kpi.tata_posture.leads.length > 0 ? (
+                            data.kpi.tata_posture.leads.map((l, i) => (
+                              <div key={i} className="flex flex-col gap-1 py-1.5 px-2 rounded-lg bg-slate-50/90 hover:bg-purple-50/40 border border-slate-200/70 transition-colors">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="font-bold text-slate-900 text-[11px] flex items-start gap-1 flex-1 min-w-0" title={l.feature}>
+                                    <span className="text-slate-400 font-mono text-[10px] w-4 shrink-0 mt-0.5">{i + 1}.</span>
+                                    <span className="leading-tight break-words">{l.feature}</span>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+                                    +{l.lead}%
+                                  </span>
+                                </div>
+                                <div className="flex flex-col gap-1 text-[10px] pl-5 mt-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-slate-400 font-medium">Tata:</span>
+                                    <span className="font-semibold text-purple-900 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded text-[10px] break-words">
+                                      {l.tata_winner || "Tata"}
+                                    </span>
+                                    <span className="font-bold text-purple-950">({l.tata}%)</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap text-slate-500">
+                                    <span className="text-slate-400 font-medium">Peers:</span>
+                                    <span className="font-medium text-slate-700 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] break-words">
+                                      {l.comp_winner ? `${l.comp_winner} (${l.comp}%)` : `${l.comp}%`}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <span className="text-slate-400 italic text-center py-2 block text-[11px]">No first-mover leads</span>
+                          )}
+                        </div>
+                        
+                      </div>
+                    </div>
                   </div>
-                  <div className="bg-amber-50/80 rounded-lg p-1.5 flex-1 text-center border border-amber-100">
+
+                  {/* Opportunity Gaps with Interactive Hover Popover */}
+                  <div
+                    className="relative group bg-amber-50/80 rounded-lg p-1.5 flex-1 text-center border border-amber-100 hover:bg-amber-100/80 transition-colors cursor-pointer"
+                    title={
+                      data.kpi.tata_posture.gaps.length > 0
+                        ? `Opportunity Gaps (${data.kpi.tata_posture.gap_count}):\n` +
+                          data.kpi.tata_posture.gaps.map((g) => `• ${g.feature}: Peers ${g.comp}% (${g.comp_winner || "Competitor"}) vs Tata ${g.tata}% (-${g.gap}%)`).join("\n")
+                        : "No opportunity gaps"
+                    }
+                  >
                     <span className="block text-xl font-black text-amber-700 leading-none mb-0.5">
                       {data.kpi.tata_posture.gap_count}
                     </span>
                     <span className="text-[10px] font-semibold text-amber-900 uppercase tracking-tight">Opportunity Gaps</span>
+
+                    {/* Popover on Hover (Light Theme matching site UI) */}
+                    <div className="absolute right-0 top-full pt-1.5 hidden group-hover:flex flex-col z-50 pointer-events-auto">
+                      <div className="w-[390px] max-h-72 overflow-y-auto bg-white text-slate-800 rounded-xl shadow-2xl p-2.5 border border-slate-200 text-xs text-left">
+                        <div className="flex items-center justify-between border-b border-amber-100 pb-1.5 mb-2 bg-amber-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5 sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+                          <span className="font-bold text-amber-900 text-[11px] uppercase tracking-wide">
+                            Opportunity Gaps ({data.kpi.tata_posture.gap_count} Features)
+                          </span>
+                          <span className="text-[10px] text-amber-700 font-semibold bg-amber-100/60 px-1.5 py-0.5 rounded">
+                            Peers Lead vs Tata
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {data.kpi.tata_posture.gaps.length > 0 ? (
+                            data.kpi.tata_posture.gaps.map((g, i) => (
+                              <div key={i} className="flex flex-col gap-1 py-1.5 px-2 rounded-lg bg-slate-50/90 hover:bg-amber-50/40 border border-slate-200/70 transition-colors">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="font-bold text-slate-900 text-[11px] flex items-start gap-1 flex-1 min-w-0" title={g.feature}>
+                                    <span className="text-slate-400 font-mono text-[10px] w-4 shrink-0 mt-0.5">{i + 1}.</span>
+                                    <span className="leading-tight break-words">{g.feature}</span>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">
+                                    -{g.gap}%
+                                  </span>
+                                </div>
+                                <div className="flex flex-col gap-1 text-[10px] pl-5 mt-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-slate-400 font-medium">Competitor:</span>
+                                    <span className="font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] break-words">
+                                      {g.comp_winner || "Peers"}
+                                    </span>
+                                    <span className="font-bold text-amber-950">({g.comp}%)</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap text-slate-500">
+                                    <span className="text-slate-400 font-medium">Tata:</span>
+                                    <span className="font-medium text-slate-700 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] break-words">
+                                      {g.tata_winner ? `${g.tata_winner} (${g.tata}%)` : `Not offered (${g.tata}%)`}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <span className="text-slate-400 italic text-center py-2 block text-[11px]">No opportunity gaps</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
