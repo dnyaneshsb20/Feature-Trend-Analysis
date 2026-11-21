@@ -8,7 +8,10 @@ historical segment price evolution, value density rankings, and upcoming disrupt
 import sqlite3
 import re
 from typing import Dict, List, Any, Optional
-from common import get_historical_db_connection
+try:
+    from common import get_historical_db_connection
+except (ImportError, ValueError):
+    from ..common import get_historical_db_connection
 
 
 def _parse_variant_attrs(variant_name: str, is_ev: bool = False) -> Dict[str, str]:

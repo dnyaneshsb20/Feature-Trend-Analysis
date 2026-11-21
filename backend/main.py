@@ -11,12 +11,12 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 
 # Import modular calculation functions
-from model_wise import (
+from feature_model_wise import (
     get_available_models,
     get_categories_for_model,
     compute_model_progression
 )
-from segment_wise import (
+from feature_segment_wise import (
     get_available_segments,
     get_feature_categories,
     compute_segment_trends
@@ -148,16 +148,12 @@ def api_get_categories(req: Optional[CategoriesRequest] = None):
         segment = req.segment if req else None
 
         if model_name:
-            conn = get_historical_db_connection()
-            cursor = conn.cursor()
             company = req.company if req and req.company else "TATA"
             categories = get_categories_for_model(
-                cursor=cursor,
                 model_name=model_name,
                 company=company,
                 vehicle_type=vehicle_type
             )
-            conn.close()
             return {
                 "status": "success",
                 "model_name": model_name,

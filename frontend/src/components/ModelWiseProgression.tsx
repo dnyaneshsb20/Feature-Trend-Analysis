@@ -352,6 +352,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   const [tataModels, setTataModels] = useState<ModelMeta[]>([]);
   const [modelsLoading, setModelsLoading] = useState<boolean>(true);
   const [selectedModel, setSelectedModel] = useState<string>("");
+  const [modelCategories, setModelCategories] = useState<string[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [selectedFeature, setSelectedFeature] = useState<string>("");
 
@@ -383,11 +385,14 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   const [specSortField, setSpecSortField] = useState<string>("delta_num");
   const [specSortAsc, setSpecSortAsc] = useState<boolean>(false);
 
-  // Active Categories based on vehicle type (strictly pure consumer feature equipment)
+  // Active Categories strictly derived for the selected model (only categories with actual equipment in this vehicle)
   const categories = useMemo(() => {
-    const raw = vehicleType === "EV" ? EV_CATEGORIES : ICE_CATEGORIES;
-    return raw.filter((c) => !SPEC_CATEGORIES_TO_EXCLUDE.has(c.toLowerCase()));
-  }, [vehicleType]);
+    if (modelCategories.length > 0) return modelCategories;
+    if (modelOverview?.available_categories && modelOverview.available_categories.length > 0) {
+      return modelOverview.available_categories.filter((c) => !SPEC_CATEGORIES_TO_EXCLUDE.has(c.toLowerCase()));
+    }
+    return [];
+  }, [modelCategories, modelOverview?.available_categories]);
 
   // Current selected model metadata
   const currentMeta = tataModels.find(
@@ -437,6 +442,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     setModelOverview(null);
     setError("");
     setSelectedModel("");
+    setModelCategories([]);
     setSelectedCategory("");
     setSelectedFeature("");
     setPostureFilter("all");
@@ -445,6 +451,46 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     setSelectedSpecKey("ground_clearance");
     setSpecSearchQuery("");
   }, [vehicleType]);
+
+  // Fetch applicable categories for the selected model
+  useEffect(() => {
+    let isMounted = true;
+    if (!selectedModel) {
+      setModelCategories([]);
+      return;
+    }
+    const fetchCats = async () => {
+      setCategoriesLoading(true);
+      try {
+        const res = await cachedPost(`${BASE_URL}/feature-trends/categories`, {
+          model_name: selectedModel,
+          company: "TATA",
+          vehicle_type: vehicleType
+        });
+        if (isMounted && res.data?.status === "success" && Array.isArray(res.data.categories)) {
+          const rawCats: string[] = res.data.categories;
+          const cleanCats = rawCats.filter((c) => !SPEC_CATEGORIES_TO_EXCLUDE.has(c.toLowerCase()));
+          setModelCategories(cleanCats);
+        }
+      } catch (err) {
+        console.error("Failed to load model categories:", err);
+      } finally {
+        if (isMounted) setCategoriesLoading(false);
+      }
+    };
+    fetchCats();
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedModel, vehicleType]);
+
+  // If selectedCategory is not among the active categories for the selected model, reset it
+  useEffect(() => {
+    if (selectedCategory && categories.length > 0 && !categories.includes(selectedCategory)) {
+      setSelectedCategory("");
+      setSelectedFeature("");
+    }
+  }, [categories, selectedCategory]);
 
   // 2. Fetch Model Overview for Generation Timeline whenever model changes
   useEffect(() => {
@@ -877,6 +923,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               value={selectedModel}
               onChange={(e) => {
                 setSelectedModel(e.target.value);
+                setModelCategories([]);
                 setSelectedCategory("");
                 setSelectedFeature("");
               }}
@@ -918,12 +965,14 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   setPostureFilter("all");
                   setSelectedFeature("");
                 }}
-                disabled={modelsLoading || !selectedModel}
+                disabled={modelsLoading || categoriesLoading || !selectedModel}
               >
                 {!selectedModel ? (
                   <option value="">Select first the model</option>
+                ) : categoriesLoading ? (
+                  <option value="">Loading categories...</option>
                 ) : categories.length === 0 ? (
-                  <option>No categories available</option>
+                  <option value="">No categories available for this vehicle</option>
                 ) : (
                   <>
                     <option value="">Choose a category</option>
@@ -1719,7 +1768,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         colSpan={competitorsList.length + 5}
                         className="py-8 text-center text-slate-400 italic"
                       >
-                        No features matched your filters in {selectedCategory}.
+                        {data?.features && data.features.length === 0
+                          ? `No ${selectedCategory} features were offered on Tata ${data?.model_name || selectedModel} during its production lifecycle.`
+                          : `No features matched your filters in ${selectedCategory}.`}
                       </td>
                     </tr>
                   )}

@@ -8,11 +8,21 @@ head-to-head competitor price benchmarking, and value indices.
 import sqlite3
 import re
 from typing import Dict, List, Any, Optional
-from common import (
-    get_historical_db_connection,
-    _compute_inflation_context
-)
-from model_wise import _detect_model_year_range_from_variants
+try:
+    from common import (
+        get_historical_db_connection,
+        _compute_inflation_context
+    )
+except (ImportError, ValueError):
+    from ..common import (
+        get_historical_db_connection,
+        _compute_inflation_context
+    )
+
+try:
+    from feature_model_wise import _detect_model_year_range_from_variants
+except (ImportError, ValueError):
+    from ..feature_model_wise import _detect_model_year_range_from_variants
 
 TATA_RIVALS_MAP = {
     'PUNCH': ['Exter', 'Fronx', 'Kiger', 'Magnite'],
