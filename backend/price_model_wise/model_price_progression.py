@@ -45,6 +45,102 @@ TATA_RIVALS_MAP = {
     'AERIS': ['Dzire', 'Aura', 'Amaze']
 }
 
+RIVAL_COLORS = {
+    # Maruti Suzuki (Signature Amber / Orange)
+    "BREZZA": "#ea580c",
+    "SWIFT": "#ea580c",
+    "DZIRE": "#ea580c",
+    "FRONX": "#ea580c",
+    "GRAND VITARA": "#ea580c",
+    "BALENO": "#ea580c",
+    "VICTORIS": "#ea580c",
+    "S-CROSS": "#ea580c",
+    "VITARA BREZZA": "#ea580c",
+    "WAGON R": "#0891b2",   # Distinct Cyan for entry hatch
+    "CELERIO": "#d97706",   # Warm Amber
+    "E VITARA": "#0284c7",
+
+    # Hyundai (Emerald / Mint Green)
+    "I20": "#059669",
+    "I20 N LINE": "#059669",
+    "VENUE": "#059669",
+    "CRETA": "#059669",
+    "CRETA ELECTRIC": "#059669",
+    "ALCAZAR": "#059669",
+    "EXTER": "#059669",
+    "AURA": "#059669",
+    "GRAND I10 NIOS": "#059669",
+    "GRAND I10": "#059669",
+    "XCENT": "#059669",
+
+    # Toyota (Crimson / Racing Red)
+    "GLANZA": "#dc2626",
+    "URBAN CRUISER HYRYDER": "#dc2626",
+    "URBAN CRUISER TAISOR": "#dc2626",
+    "URBAN CRUISER EBELLA": "#dc2626",
+
+    # Mahindra (Sport Red / Burgundy / Amber)
+    "3XO": "#dc2626",
+    "XUV700": "#dc2626",
+    "XUV500": "#dc2626",
+    "XUV 7XO": "#dc2626",
+    "XUV 3XO EV": "#dc2626",
+    "XUV400 EV": "#dc2626",
+    "BE 6": "#dc2626",
+    "XEV 9E": "#dc2626",
+    "SCORPIO-N": "#d97706",
+    "SCORPIO": "#d97706",
+
+    # Kia (Violet / Purple)
+    "SONET": "#9333ea",
+    "SELTOS": "#9333ea",
+
+    # Honda (Purple / Indigo)
+    "AMAZE": "#9333ea",
+    "ELEVATE": "#9333ea",
+    "WR-V": "#9333ea",
+
+    # MG Motor (Cyan / Purple / Amber)
+    "HECTOR": "#0891b2",
+    "HECTOR PLUS": "#0891b2",
+    "ZS EV": "#0891b2",
+    "ASTOR": "#0891b2",
+    "WINDSOR EV": "#9333ea",
+    "COMET EV": "#d97706",
+
+    # Renault & Nissan (Cyan / Amber)
+    "DUSTER": "#0891b2",
+    "KIGER": "#0891b2",
+    "MAGNITE": "#d97706",
+
+    # Volkswagen & Skoda (Indigo / Cyan)
+    "TAIGUN": "#4f46e5",
+    "KUSHAQ": "#0891b2",
+
+    # Citroen (Teal / Emerald)
+    "Ë-C3": "#059669",
+    "E-C3": "#059669",
+    "BASALT": "#059669",
+
+    # BYD & Others
+    "ATTO 3": "#4f46e5",
+    "E6": "#4f46e5",
+    "COMPASS": "#b45309",
+    "VF6": "#0284c7",
+    "VF7": "#0284c7"
+}
+
+RIVAL_FALLBACK_PALETTE = [
+    "#ea580c",  # Orange
+    "#059669",  # Emerald
+    "#9333ea",  # Purple
+    "#dc2626",  # Red
+    "#0891b2",  # Cyan
+    "#d97706",  # Amber
+    "#4f46e5",  # Indigo
+    "#0284c7",  # Sky
+]
+
 
 def _parse_variant_attributes(variant_name: str, is_ev: bool = False) -> Dict[str, str]:
     """Extract fuel type and transmission from variant name."""
@@ -326,9 +422,10 @@ def compute_model_price_progression(
             "is_current": True
         })
 
-    # 3. Competitor Benchmarking Matrix
+    # 3. Competitor Multi-Generation Benchmarking & Longitudinal Intelligence
     rival_names = TATA_RIVALS_MAP.get(clean_name.upper(), [])
     competitor_benchmarks = []
+    competitor_timelines = []
 
     # Include Tata model as baseline benchmark
     tata_base = active_current[0]["price_lakhs"] if active_current else 0.0
@@ -337,62 +434,135 @@ def compute_model_price_progression(
     tata_mid = active_current[tata_mid_idx]["price_lakhs"] if active_current else 0.0
     tata_avg = round(sum(v["price_lakhs"] for v in active_current) / len(active_current), 2) if active_current else 0.0
 
-    for r_name in rival_names:
+    for idx, r_name in enumerate(rival_names):
+        r_upper = r_name.strip().upper()
+        r_color = RIVAL_COLORS.get(r_upper, RIVAL_FALLBACK_PALETTE[idx % len(RIVAL_FALLBACK_PALETTE)])
+
+        # Query all historical models
+        cursor.execute("""
+            SELECT m.model_id, m.model_name, m.model_year_range, co.company_name
+            FROM historical_car_models m
+            JOIN companies co ON m.company_id = co.company_id
+            WHERE UPPER(m.model_name) = ?
+            ORDER BY m.model_year_range ASC
+        """, [r_upper])
+        hist_models = cursor.fetchall()
+
+        # Query live showroom model
         cursor.execute("""
             SELECT cm.model_id, cm.model_name, co.company_name
             FROM car_models cm
             JOIN companies co ON cm.company_id = co.company_id
-            WHERE UPPER(cm.model_name) = UPPER(?)
-        """, [r_name])
-        r_model = cursor.fetchone()
+            WHERE UPPER(cm.model_name) = ?
+        """, [r_upper])
+        live_model = cursor.fetchone()
 
-        if r_model:
+        co_name = hist_models[0]["company_name"] if hist_models else (live_model["company_name"] if live_model else "Competitor")
+
+        timeline = []
+
+        # Process historical generations
+        for hm in hist_models:
+            cursor.execute("""
+                SELECT variant_name, price_lakhs
+                FROM historical_variants
+                WHERE model_id = ? AND price_lakhs > 0
+                ORDER BY price_lakhs ASC
+            """, [hm["model_id"]])
+            v_rows = cursor.fetchall()
+            if not v_rows:
+                continue
+
+            filtered_v = v_rows
+            if transmission_filter and transmission_filter.lower() != "all":
+                tf = transmission_filter.lower()
+                if tf in ["automatic", "all_automatic", "all automatic", "auto"]:
+                    filtered_v = [rv for rv in filtered_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() != "manual"]
+                else:
+                    filtered_v = [rv for rv in filtered_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() == tf]
+
+            if fuel_filter and fuel_filter.lower() != "all":
+                filtered_v = [rv for rv in filtered_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["fuel"].lower() == fuel_filter.lower()]
+
+            if filtered_v:
+                prices = [v["price_lakhs"] for v in filtered_v]
+                yr = hm["model_year_range"] or "Historical"
+                sy = int(yr.split("-")[0]) if "-" in yr and yr.split("-")[0].isdigit() else 2020
+                timeline.append({
+                    "gen_label": yr,
+                    "year_range": yr,
+                    "start_year": sy,
+                    "base_price": round(min(prices), 2),
+                    "top_price": round(max(prices), 2),
+                    "avg_price": round(sum(prices) / len(prices), 2),
+                    "variant_count": len(prices),
+                    "is_current": False
+                })
+
+        # Process live showroom generation (or fallback to latest historical if no live record exists)
+        latest_r_variants = []
+        if live_model:
             cursor.execute("""
                 SELECT variant_name, price_lakhs, variant_tag
                 FROM variants
                 WHERE model_id = ? AND price_lakhs > 0
                 ORDER BY price_lakhs ASC
-            """, [r_model["model_id"]])
-            r_variants_raw = cursor.fetchall()
+            """, [live_model["model_id"]])
+            latest_r_variants = cursor.fetchall()
+        elif hist_models:
+            latest_hm = hist_models[-1]
+            cursor.execute("""
+                SELECT variant_name, price_lakhs, variant_tag
+                FROM historical_variants
+                WHERE model_id = ? AND price_lakhs > 0
+                ORDER BY price_lakhs ASC
+            """, [latest_hm["model_id"]])
+            latest_r_variants = cursor.fetchall()
 
-            # Filter competitor variants by same transmission / fuel if available
-            r_variants = r_variants_raw
+        if latest_r_variants:
+            filtered_live_v = latest_r_variants
             if transmission_filter and transmission_filter.lower() != "all":
                 tf = transmission_filter.lower()
                 if tf in ["automatic", "all_automatic", "all automatic", "auto"]:
-                    matched = [rv for rv in r_variants if _parse_variant_attributes(rv["variant_name"])["transmission"].lower() != "manual"]
+                    filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() != "manual"]
                 else:
-                    matched = [rv for rv in r_variants if _parse_variant_attributes(rv["variant_name"])["transmission"].lower() == tf]
-                if matched:
-                    r_variants = matched
+                    filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() == tf]
 
             if fuel_filter and fuel_filter.lower() != "all":
-                matched_f = [rv for rv in r_variants if _parse_variant_attributes(rv["variant_name"])["fuel"].lower() == fuel_filter.lower()]
-                if matched_f:
-                    r_variants = matched_f
+                filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["fuel"].lower() == fuel_filter.lower()]
 
-            if r_variants:
-                r_prices = [rv["price_lakhs"] for rv in r_variants]
-                r_base_p = round(r_prices[0], 2)
-                r_top_p = round(r_prices[-1], 2)
-                r_mid_p = round(r_prices[len(r_prices) // 2], 2)
-                r_avg_p = round(sum(r_prices) / len(r_prices), 2)
+            if filtered_live_v:
+                prices = [v["price_lakhs"] for v in filtered_live_v]
+                cur_p = {
+                    "gen_label": "Current (2024-2026)",
+                    "year_range": "2024-2026",
+                    "start_year": 2024,
+                    "base_price": round(min(prices), 2),
+                    "top_price": round(max(prices), 2),
+                    "avg_price": round(sum(prices) / len(prices), 2),
+                    "variant_count": len(prices),
+                    "is_current": True
+                }
+                timeline.append(cur_p)
 
-                # Delta vs Tata (Positive = Competitor is more expensive, Tata has price advantage)
-                # (Negative = Competitor is cheaper, Tata has price premium)
+                r_base_p = cur_p["base_price"]
+                r_top_p = cur_p["top_price"]
+                r_mid_p = round(sorted(prices)[len(prices) // 2], 2)
+                r_avg_p = cur_p["avg_price"]
                 base_delta = round(r_base_p - tata_base, 2)
                 top_delta = round(r_top_p - tata_top, 2)
                 avg_delta = round(r_avg_p - tata_avg, 2)
 
                 competitor_benchmarks.append({
                     "model_name": r_name,
-                    "company_name": r_model["company_name"],
-                    "variant_count": len(r_variants),
-                    "base_variant": r_variants[0]["variant_name"],
+                    "company_name": co_name,
+                    "color": r_color,
+                    "variant_count": len(filtered_live_v),
+                    "base_variant": filtered_live_v[0]["variant_name"],
                     "base_price": r_base_p,
-                    "mid_variant": r_variants[len(r_variants) // 2]["variant_name"],
+                    "mid_variant": filtered_live_v[len(filtered_live_v) // 2]["variant_name"],
                     "mid_price": r_mid_p,
-                    "top_variant": r_variants[-1]["variant_name"],
+                    "top_variant": filtered_live_v[-1]["variant_name"],
                     "top_price": r_top_p,
                     "avg_price": r_avg_p,
                     "price_spread": round(r_top_p - r_base_p, 2),
@@ -401,6 +571,14 @@ def compute_model_price_progression(
                     "delta_vs_tata_avg": avg_delta,
                     "tata_posture_base": "lead" if base_delta > 0.3 else ("gap" if base_delta < -0.3 else "parity")
                 })
+
+        if timeline:
+            competitor_timelines.append({
+                "model_name": r_name,
+                "company_name": co_name,
+                "color": r_color,
+                "timeline": timeline
+            })
 
     # Peer Averages
     peer_avg_base = 0.0
@@ -411,7 +589,222 @@ def compute_model_price_progression(
         peer_avg_top = round(sum(c["top_price"] for c in competitor_benchmarks) / len(competitor_benchmarks), 2)
         peer_avg_mean = round(sum(c["avg_price"] for c in competitor_benchmarks) / len(competitor_benchmarks), 2)
 
-    # 4. Inflation Adjustment Context
+    # 4. Showroom Price Spectrum (Current Lineup Span for Tata + All Competitors)
+    price_spectrum = [
+        {
+            "model_name": f"Tata {clean_name.title()}",
+            "company_name": "Tata Motors",
+            "base_price": tata_base,
+            "top_price": tata_top,
+            "avg_price": tata_avg,
+            "price_spread": round(tata_top - tata_base, 2),
+            "variant_count": len(active_current),
+            "is_tata": True,
+            "color": "#2563eb",
+            "delta_vs_tata_base": 0.0,
+            "delta_vs_tata_top": 0.0
+        }
+    ]
+    for cb in competitor_benchmarks:
+        price_spectrum.append({
+            "model_name": f"{cb['company_name']} {cb['model_name']}",
+            "company_name": cb["company_name"],
+            "base_price": cb["base_price"],
+            "top_price": cb["top_price"],
+            "avg_price": cb["avg_price"],
+            "price_spread": cb["price_spread"],
+            "variant_count": cb["variant_count"],
+            "is_tata": False,
+            "color": cb["color"],
+            "delta_vs_tata_base": cb["delta_vs_tata_base"],
+            "delta_vs_tata_top": cb["delta_vs_tata_top"]
+        })
+
+    # 5. Calendar Era Benchmarking (Chronological Alignment across Generations)
+    def _extract_start_year(val: Any, fallback: int = 2020) -> int:
+        m = re.search(r'\b(19\d\d|20\d\d)\b', str(val))
+        return int(m.group(1)) if m else fallback
+
+    raw_eras = [
+        {"raw_id": "era_1", "era_type": "launch", "years": (1990, 2019)},
+        {"raw_id": "era_2", "era_type": "update", "years": (2020, 2023)},
+        {"raw_id": "era_3", "era_type": "current", "years": (2024, 2026)}
+    ]
+
+    candidate_eras = []
+    for ed in raw_eras:
+        y_min, y_max = ed["years"]
+        era_models = []
+
+        # Find Tata generation in this era
+        t_gen_found = None
+        t_sy = 2024
+        if ed["raw_id"] == "era_3":
+            for tg in reversed(generational_timeline):
+                if tg.get("is_current"):
+                    t_gen_found = tg
+                    t_sy = _extract_start_year(tg.get("year_range", ""), 2024)
+                    break
+            if not t_gen_found and generational_timeline:
+                t_gen_found = generational_timeline[-1]
+                t_sy = _extract_start_year(t_gen_found.get("year_range", ""), 2024)
+        else:
+            for tg in generational_timeline:
+                yr = tg.get("year_range", "")
+                sy = _extract_start_year(yr, 2020)
+                if not tg.get("is_current") and (y_min <= sy <= y_max):
+                    t_gen_found = tg
+                    t_sy = sy
+                    break
+
+        if t_gen_found:
+            is_first_gen = (t_gen_found == generational_timeline[0])
+            if ed["raw_id"] == "era_3":
+                t_badge = "Current Lineup"
+            elif is_first_gen:
+                t_badge = f"Launched {t_sy}"
+            else:
+                t_badge = f"Gen 2 / Facelift • {t_sy}"
+
+            era_models.append({
+                "model_name": f"Tata {clean_name.title()}",
+                "company_name": "Tata Motors",
+                "is_tata": True,
+                "color": "#2563eb",
+                "gen_label": t_badge,
+                "launch_year": t_sy,
+                "base_price": t_gen_found["base_price"],
+                "top_price": t_gen_found["top_price"],
+                "avg_price": t_gen_found["avg_price"],
+                "variant_count": t_gen_found["variant_count"]
+            })
+
+        # Find competitor generations in this era
+        for ctl in competitor_timelines:
+            r_gen_found = None
+            if ed["raw_id"] == "era_3":
+                for t in reversed(ctl["timeline"]):
+                    if t.get("is_current"):
+                        r_gen_found = t
+                        break
+                if not r_gen_found and ctl["timeline"]:
+                    r_gen_found = ctl["timeline"][-1]
+            else:
+                for t in ctl["timeline"]:
+                    if not t.get("is_current") and (y_min <= t.get("start_year", 2020) <= y_max):
+                        r_gen_found = t
+                        break
+
+            if r_gen_found:
+                r_start_yr = _extract_start_year(r_gen_found.get("start_year") or r_gen_found.get("year_range") or "2020")
+                earlier_gens = [
+                    pt for pt in ctl["timeline"]
+                    if _extract_start_year(pt.get("start_year") or pt.get("year_range") or "2024") < r_start_yr
+                    and not pt.get("is_current")
+                ]
+                if ed["raw_id"] == "era_3":
+                    r_badge = "Current Lineup"
+                elif earlier_gens:
+                    r_badge = f"Gen 2 / Facelift • {r_start_yr}"
+                else:
+                    r_badge = f"Launched {r_start_yr}"
+
+                era_models.append({
+                    "model_name": ctl["model_name"],
+                    "company_name": ctl["company_name"],
+                    "is_tata": False,
+                    "color": ctl["color"],
+                    "gen_label": r_badge,
+                    "launch_year": r_start_yr,
+                    "base_price": r_gen_found["base_price"],
+                    "top_price": r_gen_found["top_price"],
+                    "avg_price": r_gen_found["avg_price"],
+                    "variant_count": r_gen_found["variant_count"]
+                })
+
+        if era_models:
+            candidate_eras.append({
+                "era_type": ed["era_type"],
+                "models": era_models
+            })
+
+    # Dynamically number and label the valid eras sequentially so it always starts at Phase 1
+    calendar_era_benchmarks = []
+    total_phases = len(candidate_eras)
+    for p_idx, ce in enumerate(candidate_eras):
+        phase_num = p_idx + 1
+        etype = ce["era_type"]
+
+        if etype == "current":
+            label = f"Phase {phase_num}: Current Showroom Lineup"
+        elif p_idx == 0:
+            # First phase is ALWAYS Segment Launch
+            label = f"Phase {phase_num}: Segment Launch (1st Gen Models)"
+        elif p_idx == 1 and total_phases >= 3:
+            label = f"Phase {phase_num}: Facelifts & Generation Updates"
+        else:
+            label = f"Phase {phase_num}: Facelifts & Generation Updates"
+
+        calendar_era_benchmarks.append({
+            "era_label": label,
+            "models": ce["models"]
+        })
+
+    # 6. Multi-Brand Unified Chart Data Points
+    all_milestone_years = set()
+    for tg in generational_timeline:
+        if tg.get("is_current"):
+            all_milestone_years.add(2026)
+        else:
+            yr = tg.get("year_range", "")
+            sy = int(yr.split("-")[0]) if "-" in yr and yr.split("-")[0].isdigit() else 2020
+            all_milestone_years.add(sy)
+    for ctl in competitor_timelines:
+        for t in ctl["timeline"]:
+            if t.get("is_current"):
+                all_milestone_years.add(2026)
+            else:
+                all_milestone_years.add(t.get("start_year", 2020))
+
+    sorted_years = sorted(list(all_milestone_years))
+    multi_brand_chart_data = []
+
+    for y in sorted_years:
+        label = str(y)
+        pt = {
+            "year": y,
+            "label": label,
+            "tata_base": None,
+            "tata_top": None,
+            "tata_avg": None,
+            "tata_label": None
+        }
+        for tg in generational_timeline:
+            yr = tg.get("year_range", "")
+            sy = 2026 if tg.get("is_current") else (int(yr.split("-")[0]) if "-" in yr and yr.split("-")[0].isdigit() else 2020)
+            if sy == y or (y >= 2026 and tg.get("is_current")):
+                pt["tata_base"] = tg["base_price"]
+                pt["tata_top"] = tg["top_price"]
+                pt["tata_avg"] = tg["avg_price"]
+                pt["tata_label"] = tg.get("gen_label")
+
+        for ctl in competitor_timelines:
+            r_k = ctl["model_name"].replace(" ", "_").replace("-", "_").replace(".", "_")
+            pt[f"{r_k}_base"] = None
+            pt[f"{r_k}_top"] = None
+            pt[f"{r_k}_avg"] = None
+            pt[f"{r_k}_label"] = None
+            for t in ctl["timeline"]:
+                t_sy = 2026 if t.get("is_current") else t.get("start_year", 2020)
+                if t_sy == y or (y >= 2026 and t.get("is_current")):
+                    pt[f"{r_k}_base"] = t["base_price"]
+                    pt[f"{r_k}_top"] = t["top_price"]
+                    pt[f"{r_k}_avg"] = t["avg_price"]
+                    pt[f"{r_k}_label"] = t["gen_label"]
+
+        multi_brand_chart_data.append(pt)
+
+    # 7. Inflation Adjustment Context
     inflation_data = None
     if len(generational_timeline) >= 2:
         first_gen = generational_timeline[0]
@@ -445,7 +838,7 @@ def compute_model_price_progression(
             "scenario_note": inf_ctx.get("inflation_scenario_note")
         }
 
-    # 5. Executive KPIs
+    # 8. Executive KPIs
     best_v = max(active_current, key=lambda x: x["value_score"]) if active_current else None
     kpis = {
         "current_base_price": tata_base,
@@ -465,6 +858,20 @@ def compute_model_price_progression(
     available_fuels = sorted(list(set(v["fuel"] for v in current_variants)))
     available_transmissions = sorted(list(set(v["transmission"] for v in current_variants)))
 
+    fuel_trans_map = {}
+    trans_fuel_map = {}
+    for v in current_variants:
+        f = v["fuel"]
+        t = v["transmission"]
+        if f not in fuel_trans_map:
+            fuel_trans_map[f] = []
+        if t not in fuel_trans_map[f]:
+            fuel_trans_map[f].append(t)
+        if t not in trans_fuel_map:
+            trans_fuel_map[t] = []
+        if f not in trans_fuel_map[t]:
+            trans_fuel_map[t].append(f)
+
     return {
         "model_name": clean_name,
         "company": company,
@@ -472,10 +879,17 @@ def compute_model_price_progression(
         "segment_name": l_model["segment_name"] if l_model else "Unknown",
         "available_fuels": available_fuels,
         "available_transmissions": available_transmissions,
+        "fuel_transmission_map": fuel_trans_map,
+        "transmission_fuel_map": trans_fuel_map,
         "generational_timeline": generational_timeline,
         "variant_ladder": filtered_ladder,
+        "full_variant_ladder": current_variants,
         "total_unfiltered_variants": len(current_variants),
         "competitor_benchmarks": competitor_benchmarks,
+        "competitor_timelines": competitor_timelines,
+        "price_spectrum": price_spectrum,
+        "calendar_era_benchmarks": calendar_era_benchmarks,
+        "multi_brand_chart_data": multi_brand_chart_data,
         "peer_averages": {
             "base_price": peer_avg_base,
             "top_price": peer_avg_top,
