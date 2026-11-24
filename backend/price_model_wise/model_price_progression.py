@@ -503,33 +503,58 @@ def compute_model_price_progression(
         latest_r_variants = []
         if live_model:
             cursor.execute("""
-                SELECT variant_name, price_lakhs, variant_tag
-                FROM variants
-                WHERE model_id = ? AND price_lakhs > 0
-                ORDER BY price_lakhs ASC
+                SELECT v.variant_id, v.variant_name, v.price_lakhs, v.variant_tag,
+                       COUNT(vf.feature_id) as feature_count
+                FROM variants v
+                LEFT JOIN variant_features vf ON v.variant_id = vf.variant_id
+                WHERE v.model_id = ? AND v.price_lakhs > 0
+                GROUP BY v.variant_id
+                ORDER BY v.price_lakhs ASC
             """, [live_model["model_id"]])
             latest_r_variants = cursor.fetchall()
         elif hist_models:
             latest_hm = hist_models[-1]
             cursor.execute("""
-                SELECT variant_name, price_lakhs, variant_tag
-                FROM historical_variants
-                WHERE model_id = ? AND price_lakhs > 0
-                ORDER BY price_lakhs ASC
+                SELECT v.variant_id, v.variant_name, v.price_lakhs, v.variant_tag,
+                       COUNT(vf.feature_id) as feature_count
+                FROM historical_variants v
+                LEFT JOIN historical_variant_features vf ON v.variant_id = vf.variant_id
+                WHERE v.model_id = ? AND v.price_lakhs > 0
+                GROUP BY v.variant_id
+                ORDER BY v.price_lakhs ASC
             """, [latest_hm["model_id"]])
             latest_r_variants = cursor.fetchall()
 
         if latest_r_variants:
-            filtered_live_v = latest_r_variants
-            if transmission_filter and transmission_filter.lower() != "all":
-                tf = transmission_filter.lower()
-                if tf in ["automatic", "all_automatic", "all automatic", "auto"]:
-                    filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() != "manual"]
-                else:
-                    filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["transmission"].lower() == tf]
+            filtered_live_v = []
+            for rv in latest_r_variants:
+                v_attrs = _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)
+                if transmission_filter and transmission_filter.lower() != "all":
+                    tf = transmission_filter.lower()
+                    if tf in ["automatic", "all_automatic", "all automatic", "auto"]:
+                        if v_attrs["transmission"].lower() == "manual":
+                            continue
+                    elif v_attrs["transmission"].lower() != tf:
+                        continue
 
-            if fuel_filter and fuel_filter.lower() != "all":
-                filtered_live_v = [rv for rv in filtered_live_v if _parse_variant_attributes(rv["variant_name"], is_ev=is_ev)["fuel"].lower() == fuel_filter.lower()]
+                if fuel_filter and fuel_filter.lower() != "all":
+                    if v_attrs["fuel"].lower() != fuel_filter.lower():
+                        continue
+
+                f_cnt = rv["feature_count"] or 0
+                p_val = round(rv["price_lakhs"], 2)
+                v_score = round(f_cnt / p_val, 1) if p_val > 0 else 0.0
+
+                filtered_live_v.append({
+                    "variant_id": rv["variant_id"],
+                    "variant_name": rv["variant_name"],
+                    "price_lakhs": p_val,
+                    "variant_tag": rv["variant_tag"] or "Standard",
+                    "fuel": v_attrs["fuel"],
+                    "transmission": v_attrs["transmission"],
+                    "feature_count": f_cnt,
+                    "value_score": v_score
+                })
 
             if filtered_live_v:
                 prices = [v["price_lakhs"] for v in filtered_live_v]
@@ -553,23 +578,38 @@ def compute_model_price_progression(
                 top_delta = round(r_top_p - tata_top, 2)
                 avg_delta = round(r_avg_p - tata_avg, 2)
 
+                base_v = filtered_live_v[0]
+                mid_v = filtered_live_v[len(filtered_live_v) // 2]
+                top_v = filtered_live_v[-1]
+                avg_v_score = round(sum(v["value_score"] for v in filtered_live_v) / len(filtered_live_v), 1)
+                avg_f_cnt = round(sum(v["feature_count"] for v in filtered_live_v) / len(filtered_live_v), 1)
+
                 competitor_benchmarks.append({
                     "model_name": r_name,
                     "company_name": co_name,
                     "color": r_color,
                     "variant_count": len(filtered_live_v),
-                    "base_variant": filtered_live_v[0]["variant_name"],
+                    "base_variant": base_v["variant_name"],
                     "base_price": r_base_p,
-                    "mid_variant": filtered_live_v[len(filtered_live_v) // 2]["variant_name"],
+                    "base_feature_count": base_v["feature_count"],
+                    "base_value_score": base_v["value_score"],
+                    "mid_variant": mid_v["variant_name"],
                     "mid_price": r_mid_p,
-                    "top_variant": filtered_live_v[-1]["variant_name"],
+                    "mid_feature_count": mid_v["feature_count"],
+                    "mid_value_score": mid_v["value_score"],
+                    "top_variant": top_v["variant_name"],
                     "top_price": r_top_p,
+                    "top_feature_count": top_v["feature_count"],
+                    "top_value_score": top_v["value_score"],
                     "avg_price": r_avg_p,
+                    "avg_feature_count": avg_f_cnt,
+                    "avg_value_score": avg_v_score,
                     "price_spread": round(r_top_p - r_base_p, 2),
                     "delta_vs_tata_base": base_delta,
                     "delta_vs_tata_top": top_delta,
                     "delta_vs_tata_avg": avg_delta,
-                    "tata_posture_base": "lead" if base_delta > 0.3 else ("gap" if base_delta < -0.3 else "parity")
+                    "tata_posture_base": "lead" if base_delta > 0.3 else ("gap" if base_delta < -0.3 else "parity"),
+                    "variants": filtered_live_v
                 })
 
         if timeline:
@@ -853,6 +893,135 @@ def compute_model_price_progression(
         "best_value_score": best_v["value_score"] if best_v else 0.0
     }
 
+    # 9. Value & Feature Density Intelligence (Tata + Competitors)
+    tata_base_v = active_current[0] if active_current else None
+    tata_mid_v = active_current[len(active_current) // 2] if active_current else None
+    tata_top_v = active_current[-1] if active_current else None
+    tata_avg_val = round(sum(v["value_score"] for v in active_current) / len(active_current), 1) if active_current else 0.0
+    tata_avg_feat = round(sum(v["feature_count"] for v in active_current) / len(active_current), 1) if active_current else 0.0
+
+    tata_benchmark_entry = {
+        "model_name": clean_name,
+        "company_name": "TATA MOTORS",
+        "is_tata": True,
+        "color": "#2563eb",
+        "variant_count": len(active_current),
+        "base_variant": tata_base_v["variant_name"] if tata_base_v else "",
+        "base_price": tata_base_v["price_lakhs"] if tata_base_v else 0.0,
+        "base_feature_count": tata_base_v["feature_count"] if tata_base_v else 0,
+        "base_value_score": tata_base_v["value_score"] if tata_base_v else 0.0,
+        "mid_variant": tata_mid_v["variant_name"] if tata_mid_v else "",
+        "mid_price": tata_mid_v["price_lakhs"] if tata_mid_v else 0.0,
+        "mid_feature_count": tata_mid_v["feature_count"] if tata_mid_v else 0,
+        "mid_value_score": tata_mid_v["value_score"] if tata_mid_v else 0.0,
+        "top_variant": tata_top_v["variant_name"] if tata_top_v else "",
+        "top_price": tata_top_v["price_lakhs"] if tata_top_v else 0.0,
+        "top_feature_count": tata_top_v["feature_count"] if tata_top_v else 0,
+        "top_value_score": tata_top_v["value_score"] if tata_top_v else 0.0,
+        "avg_price": tata_avg,
+        "avg_feature_count": tata_avg_feat,
+        "avg_value_score": tata_avg_val,
+        "price_spread": round(tata_top - tata_base, 2) if active_current else 0.0,
+        "delta_vs_tata_base": 0.0,
+        "delta_vs_tata_top": 0.0,
+        "delta_vs_tata_avg": 0.0,
+        "tata_posture_base": "baseline",
+        "variants": active_current
+    }
+
+    key_trim_comparison = [
+        {
+            "tier_key": "base",
+            "tier_label": "Entry Floor (Base)",
+            "description": "Base Showroom Entry Comparison",
+            "items": [
+                {
+                    "brand": "TATA MOTORS",
+                    "model": f"Tata {clean_name}",
+                    "short_name": f"{clean_name} (Tata)",
+                    "variant": tata_benchmark_entry["base_variant"],
+                    "price_lakhs": tata_benchmark_entry["base_price"],
+                    "feature_count": tata_benchmark_entry["base_feature_count"],
+                    "value_score": tata_benchmark_entry["base_value_score"],
+                    "is_tata": True,
+                    "color": "#2563eb"
+                }
+            ] + [
+                {
+                    "brand": cb["company_name"],
+                    "model": cb["model_name"],
+                    "short_name": f"{cb['model_name']} ({cb['company_name'].split()[0]})",
+                    "variant": cb["base_variant"],
+                    "price_lakhs": cb["base_price"],
+                    "feature_count": cb.get("base_feature_count", 0),
+                    "value_score": cb.get("base_value_score", 0.0),
+                    "is_tata": False,
+                    "color": cb["color"]
+                } for cb in competitor_benchmarks
+            ]
+        },
+        {
+            "tier_key": "mid",
+            "tier_label": "Core Volume (Mid)",
+            "description": "Mid-Level Lineup Trim Comparison",
+            "items": [
+                {
+                    "brand": "TATA MOTORS",
+                    "model": f"Tata {clean_name}",
+                    "short_name": f"{clean_name} (Tata)",
+                    "variant": tata_benchmark_entry["mid_variant"],
+                    "price_lakhs": tata_benchmark_entry["mid_price"],
+                    "feature_count": tata_benchmark_entry["mid_feature_count"],
+                    "value_score": tata_benchmark_entry["mid_value_score"],
+                    "is_tata": True,
+                    "color": "#2563eb"
+                }
+            ] + [
+                {
+                    "brand": cb["company_name"],
+                    "model": cb["model_name"],
+                    "short_name": f"{cb['model_name']} ({cb['company_name'].split()[0]})",
+                    "variant": cb["mid_variant"],
+                    "price_lakhs": cb["mid_price"],
+                    "feature_count": cb.get("mid_feature_count", 0),
+                    "value_score": cb.get("mid_value_score", 0.0),
+                    "is_tata": False,
+                    "color": cb["color"]
+                } for cb in competitor_benchmarks
+            ]
+        },
+        {
+            "tier_key": "top",
+            "tier_label": "Flagship (Top-Spec)",
+            "description": "Top-Spec Technology Flagship",
+            "items": [
+                {
+                    "brand": "TATA MOTORS",
+                    "model": f"Tata {clean_name}",
+                    "short_name": f"{clean_name} (Tata)",
+                    "variant": tata_benchmark_entry["top_variant"],
+                    "price_lakhs": tata_benchmark_entry["top_price"],
+                    "feature_count": tata_benchmark_entry["top_feature_count"],
+                    "value_score": tata_benchmark_entry["top_value_score"],
+                    "is_tata": True,
+                    "color": "#2563eb"
+                }
+            ] + [
+                {
+                    "brand": cb["company_name"],
+                    "model": cb["model_name"],
+                    "short_name": f"{cb['model_name']} ({cb['company_name'].split()[0]})",
+                    "variant": cb["top_variant"],
+                    "price_lakhs": cb["top_price"],
+                    "feature_count": cb.get("top_feature_count", 0),
+                    "value_score": cb.get("top_value_score", 0.0),
+                    "is_tata": False,
+                    "color": cb["color"]
+                } for cb in competitor_benchmarks
+            ]
+        }
+    ]
+
     conn.close()
 
     available_fuels = sorted(list(set(v["fuel"] for v in current_variants)))
@@ -896,5 +1065,7 @@ def compute_model_price_progression(
             "avg_price": peer_avg_mean
         },
         "inflation_analysis": inflation_data,
-        "kpis": kpis
+        "kpis": kpis,
+        "value_benchmarks": [tata_benchmark_entry] + competitor_benchmarks,
+        "key_trim_comparison": key_trim_comparison
     }

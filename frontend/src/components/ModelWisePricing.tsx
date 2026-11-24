@@ -16,7 +16,8 @@ import {
   Zap,
   Fuel,
   GitBranch,
-  Calendar
+  Calendar,
+  Award
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -78,19 +79,29 @@ interface VariantLadderItem {
 interface CompetitorBenchmark {
   model_name: string;
   company_name: string;
+  color?: string;
   variant_count: number;
   base_variant: string;
   base_price: number;
+  base_feature_count?: number;
+  base_value_score?: number;
   mid_variant: string;
   mid_price: number;
+  mid_feature_count?: number;
+  mid_value_score?: number;
   top_variant: string;
   top_price: number;
+  top_feature_count?: number;
+  top_value_score?: number;
   avg_price: number;
+  avg_feature_count?: number;
+  avg_value_score?: number;
   price_spread: number;
   delta_vs_tata_base: number;
   delta_vs_tata_top: number;
   delta_vs_tata_avg: number;
   tata_posture_base: "lead" | "gap" | "parity";
+  variants?: VariantLadderItem[];
 }
 
 interface CompetitorTimelinePoint {
@@ -142,6 +153,54 @@ interface CalendarEraBenchmark {
   models: EraModelItem[];
 }
 
+interface ValueBenchmarkItem {
+  model_name: string;
+  company_name: string;
+  is_tata: boolean;
+  color: string;
+  variant_count: number;
+  base_variant: string;
+  base_price: number;
+  base_feature_count?: number;
+  base_value_score?: number;
+  mid_variant: string;
+  mid_price: number;
+  mid_feature_count?: number;
+  mid_value_score?: number;
+  top_variant: string;
+  top_price: number;
+  top_feature_count?: number;
+  top_value_score?: number;
+  avg_price: number;
+  avg_feature_count?: number;
+  avg_value_score?: number;
+  price_spread?: number;
+  delta_vs_tata_base?: number;
+  delta_vs_tata_top?: number;
+  delta_vs_tata_avg?: number;
+  tata_posture_base?: string;
+  variants?: VariantLadderItem[];
+}
+
+interface KeyTrimComparisonItem {
+  brand: string;
+  model: string;
+  short_name: string;
+  variant: string;
+  price_lakhs: number;
+  feature_count: number;
+  value_score: number;
+  is_tata: boolean;
+  color: string;
+}
+
+interface KeyTrimComparisonTier {
+  tier_key: "base" | "mid" | "top";
+  tier_label: string;
+  description: string;
+  items: KeyTrimComparisonItem[];
+}
+
 interface ModelPriceData {
   model_name: string;
   company: string;
@@ -157,6 +216,8 @@ interface ModelPriceData {
   competitor_timelines?: CompetitorTimeline[];
   price_spectrum?: PriceSpectrumItem[];
   calendar_era_benchmarks?: CalendarEraBenchmark[];
+  value_benchmarks?: ValueBenchmarkItem[];
+  key_trim_comparison?: KeyTrimComparisonTier[];
   multi_brand_chart_data?: any[];
   peer_averages: {
     base_price: number;
@@ -345,59 +406,32 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       ? masterVariants
       : masterVariants.filter((v) => v.fuel.toLowerCase() === tableFuelFilter.toLowerCase());
 
-    const TRANS_ORDER: Record<string, number> = {
-      Manual: 1,
-      AMT: 2,
-      "DCT/DCA": 3,
-      DCA: 3,
-      AT: 4,
-      CVT: 5,
-      Automatic: 6
-    };
-
-    const transCounts: Record<string, number> = {};
+    let manualCount = 0;
+    let autoCount = 0;
     for (const v of relevantVariants) {
-      const t = v.transmission || "Manual";
-      transCounts[t] = (transCounts[t] || 0) + 1;
+      if ((v.transmission || "Manual").toLowerCase() === "manual") {
+        manualCount++;
+      } else {
+        autoCount++;
+      }
     }
 
-    const presentTrans = Object.keys(transCounts).sort(
-      (a, b) => (TRANS_ORDER[a] ?? 99) - (TRANS_ORDER[b] ?? 99)
-    );
-
-    if (presentTrans.length === 0) return [];
+    if (manualCount === 0 && autoCount === 0) return [];
 
     // If ONLY ONE transmission option exists:
-    // Only show that single toggle (no "All", no other options)
-    if (presentTrans.length === 1) {
-      const t = presentTrans[0];
-      const shortLabel = t === "DCT/DCA" ? "DCA" : t;
-      return [
-        { id: t, label: t, shortLabel, count: transCounts[t] }
-      ];
+    if (manualCount > 0 && autoCount === 0) {
+      return [{ id: "Manual", label: "Manual (MT)", shortLabel: "Manual", count: manualCount }];
+    }
+    if (manualCount === 0 && autoCount > 0) {
+      return [{ id: "Automatic", label: "Automatic", shortLabel: "Automatic", count: autoCount }];
     }
 
-    // If MORE THAN ONE transmission option exists: show "All" + available transmissions
-    const totalCount = relevantVariants.length;
-    const list = [
-      { id: "All", label: "All Transmissions", shortLabel: "All", count: totalCount }
+    // If BOTH exist: show "All" + Manual + Automatic
+    return [
+      { id: "All", label: "All Transmissions", shortLabel: "All", count: relevantVariants.length },
+      { id: "Manual", label: "Manual (MT)", shortLabel: "Manual", count: manualCount },
+      { id: "Automatic", label: "Automatic", shortLabel: "Automatic", count: autoCount }
     ];
-
-    for (const t of presentTrans) {
-      let displayLabel = t;
-      if (t === "DCT/DCA") displayLabel = "DCA / DCT";
-      else if (t === "Manual") displayLabel = "Manual";
-      else if (t === "AMT") displayLabel = "AMT";
-      else if (t === "AT") displayLabel = "Automatic (AT)";
-
-      list.push({
-        id: t,
-        label: displayLabel,
-        shortLabel: t === "DCT/DCA" ? "DCA" : t,
-        count: transCounts[t]
-      });
-    }
-    return list;
   }, [masterVariants, tableFuelFilter]);
 
   // Auto-adapt transmission filter if selected transmission is not available in tableTransOptions
@@ -436,15 +470,14 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     // If switching to a specific fuel and currently a specific transmission is active,
     // verify if that transmission is offered in the new fuel.
     if (fId !== "All" && tableTransFilter !== "All") {
-      const validTransForNewFuel = masterVariants
+      const validTransForNewFuel: string[] = masterVariants
         .filter((v) => v.fuel.toLowerCase() === fId.toLowerCase())
-        .map((v) => v.transmission.toLowerCase());
+        .map((v) => (v.transmission.toLowerCase() === "manual" ? "manual" : "automatic"));
 
       if (!validTransForNewFuel.includes(tableTransFilter.toLowerCase())) {
         const distinct = Array.from(new Set(validTransForNewFuel));
         if (distinct.length === 1) {
-          const match = masterVariants.find((v) => v.fuel.toLowerCase() === fId.toLowerCase());
-          setTableTransFilter(match ? match.transmission : "All");
+          setTableTransFilter(distinct[0] === "manual" ? "Manual" : "Automatic");
         } else {
           setTableTransFilter("All");
         }
@@ -463,7 +496,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       const validFuelsForNewTrans = masterVariants
         .filter((v) => {
           if (tId === "Automatic") return v.transmission.toLowerCase() !== "manual";
-          return v.transmission.toLowerCase() === tId.toLowerCase();
+          return v.transmission.toLowerCase() === "manual";
         })
         .map((v) => v.fuel.toLowerCase());
 
@@ -472,7 +505,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
         if (distinct.length === 1) {
           const match = masterVariants.find((v) => {
             if (tId === "Automatic") return v.transmission.toLowerCase() !== "manual";
-            return v.transmission.toLowerCase() === tId.toLowerCase();
+            return v.transmission.toLowerCase() === "manual";
           });
           setTableFuelFilter(match ? match.fuel : "All");
         } else {
@@ -540,15 +573,41 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     return data.calendar_era_benchmarks;
   }, [data?.calendar_era_benchmarks]);
 
-  const [valueMapScope, setValueMapScope] = useState<"spectrum" | "entry">("spectrum");
+  const [valueMapScope, setValueMapScope] = useState<"sample" | "all" | "entry">("sample");
+  const [valueMapView, setValueMapView] = useState<"trim_battle" | "brand_deepdive" | "model_avg">("trim_battle");
+  const [selectedTrimTier, setSelectedTrimTier] = useState<"all" | "base" | "mid" | "top">("all");
+  const [selectedBrandModel, setSelectedBrandModel] = useState<string>("TATA");
+
+  // Reset selected brand model when Tata model changes
+  useEffect(() => {
+    setSelectedBrandModel("TATA");
+  }, [selectedModel]);
+
+  // Active variants for Brand Deep Dive
+  const activeBrandVariants = useMemo(() => {
+    if (!data) return [];
+    if (selectedBrandModel === "TATA" || !data.value_benchmarks) {
+      return data.variant_ladder || [];
+    }
+    const found = data.value_benchmarks.find(
+      (b) => b.model_name.toLowerCase() === selectedBrandModel.toLowerCase()
+    );
+    return found?.variants || data.variant_ladder || [];
+  }, [data, selectedBrandModel]);
 
   const valueMapVariants = useMemo(() => {
-    if (!data?.variant_ladder || data.variant_ladder.length === 0) return [];
-    const ladder = data.variant_ladder;
+    const ladder = activeBrandVariants;
+    if (!ladder || ladder.length === 0) return [];
+
+    if (valueMapScope === "all") {
+      return ladder;
+    }
+
     if (valueMapScope === "entry") {
       return ladder.slice(0, 16);
     }
-    // "spectrum": sample 16 representative variants evenly from base to top flagship across all tiers
+
+    // "sample": sample 16 representative variants evenly from base to top flagship across all tiers
     if (ladder.length <= 16) return ladder;
     const count = 16;
     const step = (ladder.length - 1) / (count - 1);
@@ -562,7 +621,49 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       }
     }
     return sampled;
-  }, [data?.variant_ladder, valueMapScope]);
+  }, [activeBrandVariants, valueMapScope]);
+
+  // Trim battle data for head-to-head comparison
+  const trimBattleData = useMemo(() => {
+    if (!data?.key_trim_comparison) return [];
+    if (selectedTrimTier === "all") {
+      const result: any[] = [];
+      for (const tier of data.key_trim_comparison) {
+        for (const item of tier.items) {
+          result.push({
+            ...item,
+            display_name: `${item.short_name} (${tier.tier_label.split(' ')[0]})`,
+            tier_label: tier.tier_label
+          });
+        }
+      }
+      return result;
+    }
+    const tier = data.key_trim_comparison.find((t) => t.tier_key === selectedTrimTier);
+    if (!tier) return [];
+    return [...tier.items]
+      .map((item) => ({
+        ...item,
+        display_name: item.short_name
+      }))
+      .sort((a, b) => b.value_score - a.value_score);
+  }, [data?.key_trim_comparison, selectedTrimTier]);
+
+  // Model average value density data
+  const modelAvgData = useMemo(() => {
+    if (!data?.value_benchmarks) return [];
+    return [...data.value_benchmarks]
+      .map((b) => ({
+        model_name: b.is_tata ? `Tata ${b.model_name}` : `${b.company_name} ${b.model_name}`,
+        short_name: b.model_name,
+        avg_value_score: b.avg_value_score || 0,
+        avg_price: b.avg_price,
+        avg_feature_count: b.avg_feature_count,
+        is_tata: b.is_tata,
+        color: b.color || (b.is_tata ? "#2563eb" : "#64748b")
+      }))
+      .sort((a, b) => b.avg_value_score - a.avg_value_score);
+  }, [data?.value_benchmarks]);
 
   return (
     <div className="space-y-4">
@@ -672,19 +773,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       <option value="Manual">Manual (MT)</option>
                     )}
                     {(!data?.available_transmissions || data.available_transmissions.some((t) => t !== "Manual")) && (
-                      <option value="Automatic">All Automatics</option>
-                    )}
-                    {(!data?.available_transmissions || data.available_transmissions.includes("AMT")) && (
-                      <option value="AMT">AMT (Automated Manual)</option>
-                    )}
-                    {(!data?.available_transmissions || data.available_transmissions.includes("AT")) && (
-                      <option value="AT">AT (Torque Converter)</option>
-                    )}
-                    {(!data?.available_transmissions || data.available_transmissions.includes("DCT/DCA")) && (
-                      <option value="DCT/DCA">Dual Clutch (DCA/DCT)</option>
-                    )}
-                    {(!data?.available_transmissions || data.available_transmissions.includes("CVT")) && (
-                      <option value="CVT">CVT</option>
+                      <option value="Automatic">Automatic</option>
                     )}
                   </select>
                 </div>
@@ -1866,104 +1955,543 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
           {/* TAB 4: FEATURE-VALUE MAP */}
           {activeTab === "valuemap" && (
-            <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 sm:p-4 shadow-2xs space-y-3.5">
+              {/* Header Title & Subtitle */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-blue-600" />
-                    Tata {data.model_name} — Price vs Feature Count Density Analysis
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                    <span>Price vs Feature Count Density Analysis</span>
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/60">
+                      Tata {data.model_name} vs Competitors
+                    </span>
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Value efficiency metric: Feature Count per Lakh across showroom variants. Higher score represents greater consumer value proposition.
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Value efficiency metric: <strong>Feature Count per Lakh</strong> across showroom variants. Higher score represents greater consumer value proposition.
                   </p>
                 </div>
-                {/* Spectrum Scope Switcher */}
-                <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1 flex-shrink-0 self-start sm:self-auto">
+
+                {/* View Mode Switcher */}
+                <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1 flex-shrink-0 self-start lg:self-auto">
                   <button
-                    onClick={() => setValueMapScope("spectrum")}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                      valueMapScope === "spectrum"
+                    onClick={() => setValueMapView("trim_battle")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      valueMapView === "trim_battle"
                         ? "bg-blue-600 text-white shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    Full Spectrum (Base to Top)
+                    <Award className="w-3.5 h-3.5" />
+                    <span>Key Trim Battle</span>
                   </button>
                   <button
-                    onClick={() => setValueMapScope("entry")}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                      valueMapScope === "entry"
+                    onClick={() => setValueMapView("model_avg")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      valueMapView === "model_avg"
                         ? "bg-blue-600 text-white shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    Entry Trims (First 16)
+                    <TrendingUp className="w-3.5 h-3.5" />
+                    <span>Model Benchmark</span>
+                  </button>
+                  <button
+                    onClick={() => setValueMapView("brand_deepdive")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                      valueMapView === "brand_deepdive"
+                        ? "bg-blue-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Variant Deep-Dive</span>
                   </button>
                 </div>
               </div>
 
-              {/* Bar Chart: Value Scores by Variant */}
-              <div className="h-[320px] w-full pt-2">
+              {/* 1. SEGMENT HEAD-TO-HEAD VALUE CARDS */}
+              {data.value_benchmarks && data.value_benchmarks.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wide flex items-center gap-1">
+                      <Award className="w-3.5 h-3.5 text-blue-600" />
+                      Segment Lineup Value Density Overview
+                    </span>
+                    <span className="text-[10.5px] text-slate-400">
+                      Click any card to inspect its variant ladder
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">
+                    {data.value_benchmarks.map((b) => {
+                      const isSelected =
+                        (b.is_tata && selectedBrandModel === "TATA") ||
+                        (!b.is_tata && selectedBrandModel.toLowerCase() === b.model_name.toLowerCase());
+                      return (
+                        <div
+                          key={b.model_name}
+                          onClick={() => {
+                            setSelectedBrandModel(b.is_tata ? "TATA" : b.model_name);
+                            setValueMapView("brand_deepdive");
+                          }}
+                          className={`p-2.5 rounded-xl border transition-all cursor-pointer shadow-2xs flex flex-col justify-between ${
+                            b.is_tata
+                              ? isSelected && valueMapView === "brand_deepdive"
+                                ? "bg-blue-50/80 border-blue-500 ring-2 ring-blue-400/40"
+                                : "bg-blue-50/40 border-blue-300 hover:border-blue-500 hover:shadow-xs"
+                              : isSelected && valueMapView === "brand_deepdive"
+                                ? "bg-slate-50 border-slate-500 ring-2 ring-slate-400/40"
+                                : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-xs"
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-1 mb-1.5">
+                              <span className="text-xs font-bold text-slate-900 truncate">
+                                {b.is_tata ? `Tata ${b.model_name}` : `${b.company_name} ${b.model_name}`}
+                              </span>
+                              {b.is_tata ? (
+                                <span className="bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded whitespace-nowrap">
+                                  OEM Target
+                                </span>
+                              ) : (
+                                <span className="bg-slate-100 text-slate-600 text-[9px] font-semibold px-1.5 py-0.2 rounded border border-slate-200 whitespace-nowrap">
+                                  Rival
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Key Metrics: Entry, Mid, Top */}
+                            <div className="space-y-1 text-[11px]">
+                              <div className="flex items-center justify-between text-slate-600">
+                                <span>Entry Floor:</span>
+                                <span className="font-extrabold text-slate-900">
+                                  {b.base_value_score ? `${b.base_value_score} feat/L` : "—"}
+                                  <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.base_price}L)</span>
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-slate-600">
+                                <span>Core Mid:</span>
+                                <span className="font-semibold text-slate-800">
+                                  {b.mid_value_score ? `${b.mid_value_score} feat/L` : "—"}
+                                  <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.mid_price}L)</span>
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-slate-600">
+                                <span>Flagship Top:</span>
+                                <span className="font-semibold text-slate-800">
+                                  {b.top_value_score ? `${b.top_value_score} feat/L` : "—"}
+                                  <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.top_price}L)</span>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Lineup Average density badge */}
+                          <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between">
+                            <span className="text-[10px] text-slate-500 font-semibold uppercase">Lineup Avg</span>
+                            <span
+                              className={`text-xs font-black px-1.5 py-0.5 rounded ${
+                                (b.avg_value_score || 0) >= 14
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : (b.avg_value_score || 0) >= 12
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-purple-100 text-purple-800"
+                              }`}
+                            >
+                              {b.avg_value_score || 0} feat/L
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. CONTEXTUAL FILTER TOOLBAR FOR CURRENT CHART VIEW */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                {valueMapView === "trim_battle" && (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 uppercase">Trim Tier:</span>
+                      <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1">
+                        <button
+                          onClick={() => setSelectedTrimTier("all")}
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            selectedTrimTier === "all"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          All Key Tiers
+                        </button>
+                        <button
+                          onClick={() => setSelectedTrimTier("base")}
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            selectedTrimTier === "base"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Entry Base
+                        </button>
+                        <button
+                          onClick={() => setSelectedTrimTier("mid")}
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            selectedTrimTier === "mid"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Core Mid
+                        </button>
+                        <button
+                          onClick={() => setSelectedTrimTier("top")}
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            selectedTrimTier === "top"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Flagship Top
+                        </button>
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Cross-brand comparison of equivalent showroom trims
+                    </span>
+                  </>
+                )}
+
+                {valueMapView === "model_avg" && (
+                  <div className="flex items-center justify-between w-full">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Segment Value Density Leaderboard (Higher is better)
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Average feature count delivered per ₹1 Lakh across full lineup
+                    </span>
+                  </div>
+                )}
+
+                {valueMapView === "brand_deepdive" && (
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 w-full">
+                    {/* Brand Model Toggles */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold text-slate-600 uppercase flex items-center gap-1">
+                        <Car className="w-3.5 h-3.5 text-blue-600" />
+                        Brand Model:
+                      </span>
+                      <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1 flex-wrap">
+                        {data.value_benchmarks?.map((b) => {
+                          const isSelected =
+                            (b.is_tata && selectedBrandModel === "TATA") ||
+                            (!b.is_tata && selectedBrandModel.toLowerCase() === b.model_name.toLowerCase());
+                          return (
+                            <button
+                              key={b.model_name}
+                              onClick={() => setSelectedBrandModel(b.is_tata ? "TATA" : b.model_name)}
+                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                isSelected
+                                  ? "bg-blue-600 text-white shadow-2xs font-extrabold"
+                                  : "text-slate-700 hover:text-slate-900 hover:bg-slate-200/60"
+                              }`}
+                            >
+                              <span>{b.is_tata ? `Tata ${b.model_name}` : b.model_name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Live Dynamic Counter Pill */}
+                      <span className="text-[11px] font-semibold text-blue-900 bg-blue-50 border border-blue-200/70 px-2 py-0.5 rounded-md">
+                        {valueMapScope === "all"
+                          ? `Showing all ${valueMapVariants.length} trims`
+                          : valueMapScope === "sample"
+                            ? `Showing ${valueMapVariants.length} of ${activeBrandVariants.length} trims (Sampled)`
+                            : `Showing ${valueMapVariants.length} of ${activeBrandVariants.length} trims (Entry Trims)`}
+                      </span>
+                    </div>
+
+                    {/* Trims Scope Switcher */}
+                    <div className="flex items-center gap-1.5 flex-shrink-0 self-start lg:self-auto">
+                      <span className="text-[11px] font-semibold text-slate-500">Scope:</span>
+                      <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1">
+                        <button
+                          onClick={() => setValueMapScope("sample")}
+                          title="16 representative trims sampled evenly from base to top flagship"
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            valueMapScope === "sample"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Key Sample (16)
+                        </button>
+                        <button
+                          onClick={() => setValueMapScope("all")}
+                          title={`Display all ${activeBrandVariants.length} showroom variants (with horizontal scroll)`}
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            valueMapScope === "all"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          All Trims ({activeBrandVariants.length})
+                        </button>
+                        <button
+                          onClick={() => setValueMapScope("entry")}
+                          title="First 16 base entry variants"
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                            valueMapScope === "entry"
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Entry Trims
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. CHART VISUALIZATION */}
+              <div key={`valuemap-container-${valueMapView}`} className="w-full pt-1 overflow-x-auto animate-fadeIn">
+                <div
+                  style={{
+                    minWidth:
+                      valueMapView === "brand_deepdive" && valueMapScope === "all" && valueMapVariants.length > 20
+                        ? `${Math.max(900, valueMapVariants.length * 36)}px`
+                        : "100%",
+                    height: "340px"
+                  }}
+                >
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={valueMapVariants}
-                    margin={{ top: 15, right: 30, left: 20, bottom: 45 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis
-                      dataKey="variant_name"
-                      tick={{ fill: "#64748b", fontSize: 10 }}
-                      interval={0}
-                      angle={-25}
-                      textAnchor="end"
-                      height={50}
-                      padding={{ left: 20, right: 20 }}
-                    />
-                    <YAxis
-                      domain={[0, "auto"]}
-                      tick={{ fill: "#64748b", fontSize: 11 }}
-                      unit=" feat/L"
-                      tickMargin={8}
-                      width={65}
-                    />
-                    <Tooltip
-                      formatter={(val: any, name: any, item: any) => [
-                        `${Number(val).toFixed(1)} features per Lakh (₹${item.payload.price_lakhs}L, ${item.payload.feature_count} features)`,
-                        "Value Density"
-                      ]}
-                      contentStyle={{
-                        backgroundColor: "#ffffff",
-                        borderRadius: "8px",
-                        border: "1px solid #e2e8f0",
-                        fontSize: "12px",
-                        boxShadow: "0 2px 4px rgba(0,0,0,0.05)"
-                      }}
-                    />
-                    <Bar dataKey="value_score" fill="#3b82f6" radius={[4, 4, 0, 0]}>
-                      {valueMapVariants.map((entry, index) => (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={entry.value_score >= 15 ? "#059669" : entry.value_score >= 12 ? "#2563eb" : "#9333ea"}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
+                  {valueMapView === "trim_battle" ? (
+                    <BarChart
+                      data={trimBattleData}
+                      margin={{ top: 15, right: 30, left: 20, bottom: 50 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis
+                        dataKey="display_name"
+                        tick={{ fill: "#64748b", fontSize: 10 }}
+                        interval={0}
+                        angle={-25}
+                        textAnchor="end"
+                        height={55}
+                        padding={{ left: 20, right: 20 }}
+                      />
+                      <YAxis
+                        domain={[0, "auto"]}
+                        tick={{ fill: "#64748b", fontSize: 11 }}
+                        unit=" feat/L"
+                        tickMargin={8}
+                        width={65}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload || !payload.length) return null;
+                          const d = payload[0].payload;
+                          return (
+                            <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-md text-xs space-y-1">
+                              <div className="font-extrabold text-slate-900 flex items-center justify-between gap-2">
+                                <span>{d.variant}</span>
+                                {d.is_tata && (
+                                  <span className="bg-blue-600 text-white text-[9.5px] px-1.5 py-0.2 rounded">
+                                    Tata OEM
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-slate-600 font-semibold">{d.brand} {d.model}</div>
+                              <div className="text-blue-600 font-bold">
+                                Value Density: {Number(d.value_score).toFixed(1)} features per Lakh
+                              </div>
+                              <div className="text-slate-500 text-[11px] flex items-center justify-between gap-3 pt-1 border-t border-slate-100">
+                                <span>Ex-Showroom Price: <strong>₹{d.price_lakhs}L</strong></span>
+                                <span>Features Count: <strong>{d.feature_count}</strong></span>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar
+                        key={`bar-battle-${valueMapView}`}
+                        dataKey="value_score"
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={true}
+                        animationDuration={750}
+                        animationEasing="ease-out"
+                      >
+                        {trimBattleData.map((entry, index) => (
+                          <Cell
+                            key={`battle-cell-${index}`}
+                            fill={entry.color || (entry.is_tata ? "#2563eb" : "#ea580c")}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  ) : valueMapView === "model_avg" ? (
+                    <BarChart
+                      data={modelAvgData}
+                      margin={{ top: 15, right: 30, left: 20, bottom: 40 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis
+                        dataKey="model_name"
+                        tick={{ fill: "#64748b", fontSize: 11, fontWeight: "bold" }}
+                        interval={0}
+                        height={45}
+                        padding={{ left: 30, right: 30 }}
+                      />
+                      <YAxis
+                        domain={[0, "auto"]}
+                        tick={{ fill: "#64748b", fontSize: 11 }}
+                        unit=" feat/L"
+                        tickMargin={8}
+                        width={65}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload || !payload.length) return null;
+                          const d = payload[0].payload;
+                          return (
+                            <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-md text-xs space-y-1">
+                              <div className="font-extrabold text-slate-900 flex items-center justify-between gap-2">
+                                <span>{d.model_name}</span>
+                                {d.is_tata && (
+                                  <span className="bg-blue-600 text-white text-[9.5px] px-1.5 py-0.2 rounded">
+                                    OEM Baseline
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-blue-600 font-bold">
+                                Fleet Average Value: {Number(d.avg_value_score).toFixed(1)} feat/L
+                              </div>
+                              <div className="text-slate-500 text-[11px] flex items-center justify-between gap-3 pt-1 border-t border-slate-100">
+                                <span>Average Showroom Price: <strong>₹{d.avg_price}L</strong></span>
+                                <span>Average Features Count: <strong>{d.avg_feature_count}</strong></span>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar
+                        key={`bar-avg-${valueMapView}`}
+                        dataKey="avg_value_score"
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={true}
+                        animationDuration={750}
+                        animationEasing="ease-out"
+                      >
+                        {modelAvgData.map((entry, index) => (
+                          <Cell
+                            key={`avg-cell-${index}`}
+                            fill={entry.color || (entry.is_tata ? "#2563eb" : "#64748b")}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  ) : (
+                    <BarChart
+                      data={valueMapVariants}
+                      margin={{ top: 15, right: 30, left: 20, bottom: 45 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis
+                        dataKey="variant_name"
+                        tick={{ fill: "#64748b", fontSize: 10 }}
+                        interval={0}
+                        angle={-25}
+                        textAnchor="end"
+                        height={50}
+                        padding={{ left: 20, right: 20 }}
+                      />
+                      <YAxis
+                        domain={[0, "auto"]}
+                        tick={{ fill: "#64748b", fontSize: 11 }}
+                        unit=" feat/L"
+                        tickMargin={8}
+                        width={65}
+                      />
+                      <Tooltip
+                        formatter={(val: any, name: any, item: any) => [
+                          `${Number(val).toFixed(1)} features per Lakh (₹${item.payload.price_lakhs}L, ${item.payload.feature_count} features)`,
+                          "Value Density"
+                        ]}
+                        contentStyle={{
+                          backgroundColor: "#ffffff",
+                          borderRadius: "8px",
+                          border: "1px solid #e2e8f0",
+                          fontSize: "12px",
+                          boxShadow: "0 2px 4px rgba(0,0,0,0.05)"
+                        }}
+                      />
+                      <Bar
+                        key={`bar-dive-${valueMapView}`}
+                        dataKey="value_score"
+                        fill="#3b82f6"
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={true}
+                        animationDuration={750}
+                        animationEasing="ease-out"
+                      >
+                        {valueMapVariants.map((entry, index) => (
+                          <Cell
+                            key={`deepdive-cell-${index}`}
+                            fill={entry.value_score >= 15 ? "#059669" : entry.value_score >= 12 ? "#2563eb" : "#9333ea"}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
+                </div>
               </div>
 
-              <div className="flex items-center justify-center gap-6 text-xs pt-1 border-t border-slate-100 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 bg-emerald-600 rounded-sm" />
-                  <span className="text-slate-600 font-medium">Sweet Spot (≥15 features/Lakh)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 bg-blue-600 rounded-sm" />
-                  <span className="text-slate-600 font-medium">Balanced Core (12-15 features/Lakh)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 bg-purple-600 rounded-sm" />
-                  <span className="text-slate-600 font-medium">Premium Tech Focus (&lt;12 features/Lakh)</span>
-                </div>
+              {/* 4. LEGEND & VALUE BENCHMARK INTELLIGENCE FOOTER */}
+              <div className="pt-2 border-t border-slate-100">
+                {valueMapView === "trim_battle" ? (
+                  <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                    <span className="font-semibold text-slate-600">Brand Legend:</span>
+                    <div className="flex items-center gap-4 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-3 h-3 bg-blue-600 rounded-sm" />
+                        <span className="text-slate-700 font-bold">Tata Motors (Baseline)</span>
+                      </div>
+                      {data.competitor_benchmarks?.map((cb) => (
+                        <div key={cb.model_name} className="flex items-center gap-1.5">
+                          <div
+                            className="w-3 h-3 rounded-sm"
+                            style={{ backgroundColor: cb.color || "#64748b" }}
+                          />
+                          <span className="text-slate-700 font-medium">{cb.company_name} {cb.model_name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : valueMapView === "model_avg" ? (
+                  <div className="flex items-center justify-center gap-6 text-xs text-slate-600 flex-wrap">
+                    <span>
+                      High value density indicates superior standard equipment delivered per unit of showroom price.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center gap-6 text-xs text-slate-600 flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-3 h-3 bg-emerald-600 rounded-sm" />
+                      <span className="text-slate-600 font-medium">Sweet Spot (≥15 features/Lakh)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-3 h-3 bg-blue-600 rounded-sm" />
+                      <span className="text-slate-600 font-medium">Balanced Core (12-15 features/Lakh)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-3 h-3 bg-purple-600 rounded-sm" />
+                      <span className="text-slate-600 font-medium">Premium Tech Focus (&lt;12 features/Lakh)</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

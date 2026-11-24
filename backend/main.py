@@ -103,6 +103,8 @@ class PriceSegmentDataRequest(BaseModel):
     segment: Optional[str] = None
     segment_name: Optional[str] = None
     vehicle_type: Optional[str] = "ICE"
+    fuel_type: Optional[str] = "All"
+    transmission: Optional[str] = "All"
 
 
 # --- API Routes ---
@@ -311,7 +313,9 @@ def api_get_price_segment_data(req: PriceSegmentDataRequest):
             raise HTTPException(status_code=400, detail="segment or segment_name is required")
         result = compute_segment_price_trends(
             segment_name=seg_name,
-            vehicle_type=req.vehicle_type or "ICE"
+            vehicle_type=req.vehicle_type or "ICE",
+            fuel_type=req.fuel_type or "All",
+            transmission=req.transmission or "All"
         )
         if "error" in result:
             return {"status": "error", "message": result["error"], "data": result}

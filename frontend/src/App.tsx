@@ -10,8 +10,8 @@ function App() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* FULL WIDTH TATA MOTORS HEADER */}
-      <header className="w-full relative overflow-hidden bg-gradient-to-r from-blue-900 via-blue-800 to-blue-950 px-6 py-4 shadow-lg">
-        <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+      <header className="w-full relative overflow-hidden bg-gradient-to-r from-blue-900 via-blue-800 to-blue-950 px-4 sm:px-6 lg:px-8 xl:px-10 py-3.5 shadow-lg">
+        <div className="w-full mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <SiTata className="text-4xl md:text-5xl text-white" />
             <div>
@@ -53,7 +53,7 @@ function App() {
       </header>
 
       {/* MAIN CONTENT CONTAINER - FEATURE TREND ANALYSIS */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto pt-2 pb-4">
+      <main className="flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 pt-2 pb-6">
         <FeatureTrendAnalysis vehicleType={vehicleType} />
       </main>
 
