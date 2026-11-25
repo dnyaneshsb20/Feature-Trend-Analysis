@@ -1642,7 +1642,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   >
                     Timeline Trajectory (Line)
                   </button>
-                  <button
+                  {/* <button
                     onClick={() => setFeatureChartMode("bars")}
                     className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
                       featureChartMode === "bars"
@@ -1651,7 +1651,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     }`}
                   >
                     Adoption Comparison (Bars)
-                  </button>
+                  </button> */}
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap text-xs">
