@@ -620,18 +620,26 @@ def _compute_detailed_competitor_trends(
         comp_rates_dict = {}
         rival_series_list = []
 
-        # 1. Tata series
-        tata_points = []
+        # 1. Tata series — only include points from the first generation where rate > 0
+        #    Trailing leading zeros before the feature was introduced add no value and clutter the graph.
+        tata_points_raw = []
         for g in model_generations:
             yr_str = str(g.get("year_range", ""))
             y_val = int(yr_str.split("-")[0]) if "-" in yr_str else (int(yr_str) if yr_str.isdigit() else 2026)
             g_rate = f.get("rates_by_gen", {}).get(g.get("gen_label", ""), 0.0)
-            tata_points.append({
+            tata_points_raw.append({
                 "year": y_val,
                 "rate": g_rate,
                 "gen_label": g.get("gen_label", str(y_val)),
                 "variant_count": g.get("variant_count", 0)
             })
+
+        # Find first year where Tata rate > 0; drop all pre-intro 0% points
+        tata_first_intro_idx = next((i for i, pt in enumerate(tata_points_raw) if pt["rate"] > 0), None)
+        if tata_first_intro_idx is not None and tata_first_intro_idx > 0:
+            tata_points = tata_points_raw[tata_first_intro_idx:]
+        else:
+            tata_points = tata_points_raw
 
         tata_series = {
             "name": f"Tata {model_name}",
@@ -712,6 +720,12 @@ def _compute_detailed_competitor_trends(
                 curr_floor = fl_val
                 curr_variant = fl_variant
 
+            # Strip leading 0% points before the competitor introduced the feature.
+            # Pre-intro zeros add no information and clutter the graph with flat zero lines.
+            r_first_intro_idx = next((i for i, pt in enumerate(r_points) if pt["rate"] > 0), None)
+            if r_first_intro_idx is not None and r_first_intro_idx > 0:
+                r_points = r_points[r_first_intro_idx:]
+
             comp_rates_dict[r_name] = {
                 "company_name": r["company_name"],
                 "color": r["color"],
@@ -731,6 +745,91 @@ def _compute_detailed_competitor_trends(
                 "launch_year": r["launch_year"],
                 "data": r_points
             })
+
+        # Determine Feature Introduction Milestones (When each model first started offering this feature)
+        tata_intro_year = None
+        tata_intro_rate = None
+        for pt in tata_points:
+            if pt.get("rate", 0) > 0:
+                tata_intro_year = pt["year"]
+                tata_intro_rate = pt["rate"]
+                break
+        tata_series["intro_year"] = tata_intro_year
+        tata_series["intro_rate"] = tata_intro_rate
+        tata_series["is_introduced"] = (tata_intro_year is not None)
+        f["tata_intro_year"] = tata_intro_year
+        f["tata_intro_rate"] = tata_intro_rate
+
+        all_introduced = []
+        if tata_intro_year is not None:
+            all_introduced.append({
+                "model_name": f"Tata {model_name}",
+                "company_name": company,
+                "intro_year": tata_intro_year,
+                "intro_rate": tata_intro_rate,
+                "is_oem": True
+            })
+
+        for r_series in rival_series_list:
+            if r_series.get("is_oem"):
+                continue
+            r_int_yr = None
+            r_int_rate = None
+            for pt in r_series.get("data", []):
+                if pt.get("rate", 0) > 0:
+                    r_int_yr = pt["year"]
+                    r_int_rate = pt["rate"]
+                    break
+            r_series["intro_year"] = r_int_yr
+            r_series["intro_rate"] = r_int_rate
+            r_series["is_introduced"] = (r_int_yr is not None)
+            if r_series["name"] in comp_rates_dict:
+                comp_rates_dict[r_series["name"]]["intro_year"] = r_int_yr
+                comp_rates_dict[r_series["name"]]["intro_rate"] = r_int_rate
+
+            if r_int_yr is not None:
+                all_introduced.append({
+                    "model_name": r_series["name"],
+                    "company_name": r_series.get("company", "Competitor"),
+                    "intro_year": r_int_yr,
+                    "intro_rate": r_int_rate,
+                    "is_oem": False
+                })
+
+        # Sort all models that introduced it by intro_year ASC, then rate DESC
+        all_introduced.sort(key=lambda x: (x["intro_year"], -x.get("intro_rate", 0)))
+
+        pioneer_model = all_introduced[0]["model_name"] if all_introduced else None
+        pioneer_year = all_introduced[0]["intro_year"] if all_introduced else None
+        pioneer_is_tata = all_introduced[0]["is_oem"] if all_introduced else False
+
+        if all_introduced:
+            if pioneer_is_tata:
+                tata_posture = f"Segment Pioneer (First to Market in {tata_intro_year})"
+            elif tata_intro_year is not None:
+                diff_yrs = tata_intro_year - pioneer_year
+                if diff_yrs == 0:
+                    tata_posture = f"Co-Pioneer ({tata_intro_year})"
+                else:
+                    tata_posture = f"Follower (Adopted in {tata_intro_year}, {diff_yrs} yr{'s' if diff_yrs > 1 else ''} after {pioneer_model})"
+            else:
+                tata_posture = f"Not Yet Adopted (Pioneered by {pioneer_model} in {pioneer_year})"
+        else:
+            tata_posture = "Unreleased in Segment"
+
+        f["adoption_milestones"] = {
+            "pioneer_model": pioneer_model,
+            "pioneer_year": pioneer_year,
+            "pioneer_is_tata": pioneer_is_tata,
+            "tata_intro_year": tata_intro_year,
+            "tata_intro_rate": tata_intro_rate,
+            "tata_posture": tata_posture,
+            "timeline_order": all_introduced
+        }
+        f["pioneer_model"] = pioneer_model
+        f["pioneer_year"] = pioneer_year
+        f["pioneer_is_tata"] = pioneer_is_tata
+        f["tata_posture"] = tata_posture
 
         f["competitor_rates"] = comp_rates_dict
         f["timeline_series"] = rival_series_list
@@ -1955,7 +2054,7 @@ def compute_model_progression(
         "ladder": ladder,
         "quadrants": quadrants,
         "innovations_by_gen": {k: v[:8] for k, v in innovations_by_gen.items()},
-        "features": [f for f in feature_records if not (f.get("rate_curr", 0.0) == 0.0 and f.get("peer_max_rate", 0.0) == 0.0)]
+        "features": feature_records
     }
 
 

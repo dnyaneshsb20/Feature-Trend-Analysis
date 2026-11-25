@@ -15,7 +15,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   HelpCircle,
-  RefreshCw
+  RefreshCw,
+  BarChart3
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -107,6 +108,24 @@ interface CompetitorMeta {
   launch_year: number;
 }
 
+interface AdoptionMilestoneItem {
+  model_name: string;
+  company_name: string;
+  intro_year: number;
+  intro_rate: number;
+  is_oem: boolean;
+}
+
+interface AdoptionMilestones {
+  pioneer_model: string | null;
+  pioneer_year: number | null;
+  pioneer_is_tata: boolean;
+  tata_intro_year: number | null;
+  tata_intro_rate: number | null;
+  tata_posture: string;
+  timeline_order: AdoptionMilestoneItem[];
+}
+
 interface FeatureRecord {
   feature_name: string;
   category_name: string;
@@ -129,6 +148,13 @@ interface FeatureRecord {
   tata_floor_curr?: number | null;
   price_drop_pct: number | null;
   introduced_in?: string | null;
+  tata_intro_year?: number | null;
+  tata_intro_rate?: number | null;
+  pioneer_model?: string | null;
+  pioneer_year?: number | null;
+  pioneer_is_tata?: boolean;
+  tata_posture?: string;
+  adoption_milestones?: AdoptionMilestones;
   lifecycle?: string;
   lifecycle_badge?: string;
   lifecycle_type?: string;
@@ -148,6 +174,8 @@ interface FeatureRecord {
       launch_year: number;
       current_rate: number;
       current_floor?: number | null;
+      intro_year?: number | null;
+      intro_rate?: number | null;
       rates_by_gen: { [genLabel: string]: number };
       rates_by_year: { [year: string | number]: number };
     };
@@ -158,6 +186,9 @@ interface FeatureRecord {
     color: string;
     is_oem: boolean;
     launch_year?: number;
+    intro_year?: number | null;
+    intro_rate?: number | null;
+    is_introduced?: boolean;
     data: { year: number; rate: number; gen_label: string; variant_count?: number }[];
   }[];
 }
@@ -356,6 +387,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   const [categoriesLoading, setCategoriesLoading] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [selectedFeature, setSelectedFeature] = useState<string>("");
+
+  // Feature Comparison View Modes & Rival Isolation Filter
+  const [featureChartMode, setFeatureChartMode] = useState<"timeline" | "bars">("timeline");
+  const [isolatedRival, setIsolatedRival] = useState<string | null>(null);
 
   // Competitive filter state: 'all' | 'leads' | 'gaps' | 'parity'
   const [postureFilter, setPostureFilter] = useState<"all" | "leads" | "gaps" | "parity">("all");
@@ -591,7 +626,13 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   useEffect(() => {
     setSelectedFeature("");
     setPostureFilter("all");
+    setIsolatedRival(null);
   }, [selectedModel, selectedCategory, vehicleType]);
+
+  // Reset isolated rival when focused feature changes
+  useEffect(() => {
+    setIsolatedRival(null);
+  }, [selectedFeature]);
 
   // Unique available features for the currently loaded category
   const availableFeatures = useMemo(() => {
@@ -679,6 +720,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       } else if (sortField === "floor_curr") {
         aVal = getPriceFloorInfo(a).floor ?? (sortAsc ? 9999 : -1);
         bVal = getPriceFloorInfo(b).floor ?? (sortAsc ? 9999 : -1);
+      } else if (sortField === "market_debut") {
+        aVal = a.tata_intro_year ?? a.pioneer_year ?? (sortAsc ? 9999 : -1);
+        bVal = b.tata_intro_year ?? b.pioneer_year ?? (sortAsc ? 9999 : -1);
       } else if (sortField.startsWith("comp_")) {
         const rivalName = sortField.replace("comp_", "");
         aVal = a.competitor_rates?.[rivalName]?.current_rate ?? 0;
@@ -701,24 +745,49 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   // Multi-brand timeline chart data for selected feature
   const isFeatureComparisonMode = Boolean(selectedFeature.trim() && selectedFeatureObj?.timeline_series);
 
-  const timelineYears = useMemo(() => {
+  // Active timeline series: filtered by isolated rival (if any), sorted so competitors are drawn first and Tata is drawn LAST (on top)
+  const activeTimelineSeries = useMemo(() => {
     if (!selectedFeatureObj?.timeline_series) return [];
+    let series = selectedFeatureObj.timeline_series;
+    if (isolatedRival) {
+      series = series.filter(
+        (s) => s.is_oem || s.name.toLowerCase() === isolatedRival.toLowerCase()
+      );
+    }
+    // Competitors first, Tata last so Tata SVG path renders on top
+    const rivals = series.filter((s) => !s.is_oem);
+    const oem = series.filter((s) => s.is_oem);
+    return [...rivals, ...oem];
+  }, [selectedFeatureObj?.timeline_series, isolatedRival]);
+
+  const timelineYears = useMemo(() => {
+    if (!activeTimelineSeries || activeTimelineSeries.length === 0) return [];
     const yearsSet = new Set<number>();
-    selectedFeatureObj.timeline_series.forEach((s) => {
+    activeTimelineSeries.forEach((s) => {
       s.data.forEach((pt) => yearsSet.add(pt.year));
     });
     return Array.from(yearsSet).sort((a, b) => a - b);
-  }, [selectedFeatureObj]);
+  }, [activeTimelineSeries]);
 
   const formattedTimelineData = useMemo(() => {
-    if (!isFeatureComparisonMode || !selectedFeatureObj?.timeline_series || timelineYears.length === 0) {
+    if (!isFeatureComparisonMode || !activeTimelineSeries || activeTimelineSeries.length === 0 || timelineYears.length === 0) {
       return [];
     }
     return timelineYears.map((yr) => {
       const row: Record<string, any> = { year: yr, label: String(yr) };
-      selectedFeatureObj.timeline_series!.forEach((series, sIdx) => {
+      activeTimelineSeries.forEach((series, sIdx) => {
+        // Safety net: if this year is before the series' intro_year (the first year rate > 0),
+        // render null so the line does NOT start drawing flat 0% lines before the feature existed.
+        const introYr: number | null | undefined = (series as any).intro_year;
+        if (introYr !== null && introYr !== undefined && yr < introYr) {
+          row[`series_${sIdx}`] = null;
+          return;
+        }
+
         const exactPt = series.data.find((d) => d.year === yr);
         if (exactPt) {
+          // If the exact point has rate 0 and it's before the intro year (shouldn't happen after backend fix,
+          // but safety: treat pre-intro 0% as null so no flat line is drawn)
           row[`series_${sIdx}`] = exactPt.rate;
         } else {
           // Carry forward latest prior rate only if model was already launched; null before launch
@@ -728,7 +797,63 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       });
       return row;
     });
-  }, [isFeatureComparisonMode, selectedFeatureObj, timelineYears]);
+  }, [isFeatureComparisonMode, activeTimelineSeries, timelineYears]);
+
+  // Horizontal Bar Chart comparison data for instant, effortless reading
+  const barComparisonData = useMemo(() => {
+    if (!selectedFeatureObj) return [];
+    const list: Array<{
+      name: string;
+      fullName: string;
+      company: string;
+      rate: number;
+      introYear: number | null;
+      isOem: boolean;
+      color: string;
+      isPioneer: boolean;
+    }> = [];
+
+    // 1. Tata
+    const tataRate = selectedFeatureObj.rate_curr ?? 0;
+    const tataIntroYear = selectedFeatureObj.tata_intro_year ?? null;
+    const isTataPioneer = Boolean(selectedFeatureObj.adoption_milestones?.pioneer_is_tata);
+    list.push({
+      name: `Tata ${data?.model_name || selectedModel}`,
+      fullName: `Tata ${data?.model_name || selectedModel}`,
+      company: "TATA",
+      rate: tataRate,
+      introYear: tataIntroYear,
+      isOem: true,
+      color: "#2563eb",
+      isPioneer: isTataPioneer
+    });
+
+    // 2. Competitors
+    competitorsList.forEach((c) => {
+      const compData = selectedFeatureObj.competitor_rates?.[c.model_name];
+      const rate = compData?.current_rate ?? 0;
+      const introYear = compData?.intro_year ?? null;
+      const isPioneer = Boolean(
+        selectedFeatureObj.adoption_milestones?.pioneer_model?.toLowerCase() === c.model_name.toLowerCase()
+      );
+      list.push({
+        name: c.model_name,
+        fullName: `${c.model_name} (${c.company_name})`,
+        company: c.company_name,
+        rate,
+        introYear,
+        isOem: false,
+        color: c.color || compData?.color || "#ea580c",
+        isPioneer
+      });
+    });
+
+    if (isolatedRival) {
+      return list.filter((item) => item.isOem || item.name.toLowerCase() === isolatedRival.toLowerCase());
+    }
+
+    return list;
+  }, [selectedFeatureObj, competitorsList, data?.model_name, selectedModel, isolatedRival]);
 
   // S-Curve series for category overview when no single feature is focused
   const activeChartSeries = useMemo(() => {
@@ -1335,82 +1460,367 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               </div>
             </div>
 
-            <div className="w-full h-80 mt-1">
-              {isFeatureComparisonMode ? (
-                // MULTI-BRAND COMPARISON TIMELINE CHART
-                formattedTimelineData.length > 0 && selectedFeatureObj?.timeline_series ? (
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={300}>
-                    <LineChart
-                      data={formattedTimelineData}
-                      margin={{ top: 10, right: 30, left: 16, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis
-                        dataKey="label"
-                        stroke="#94a3b8"
-                        fontSize={11}
-                        tickLine={false}
-                        padding={{ left: 40, right: 40 }}
-                      />
-                      <YAxis
-                        stroke="#94a3b8"
-                        fontSize={11}
-                        width={52}
-                        tickMargin={8}
-                        tickFormatter={(v) => `${v}%`}
-                        domain={[0, 100]}
-                      />
-                      <Tooltip
-                        formatter={(val: any, name: any) => {
-                          const sIdx = parseInt(String(name).replace("series_", ""), 10);
-                          const series = selectedFeatureObj.timeline_series?.[sIdx];
-                          const label = series ? `${series.name} (${series.company})` : name;
-                          if (val === null || val === undefined) {
-                            return ["Not Launched (Pre-Market Entry)", label];
-                          }
-                          return [`${val}% Equipped`, label];
-                        }}
-                        labelFormatter={(label) => `Year: ${label}`}
-                        contentStyle={{
-                          backgroundColor: "#ffffff",
-                          borderRadius: "8px",
-                          border: "1px solid #e2e8f0",
-                          fontSize: "11px"
-                        }}
-                      />
-                      <Legend
-                        formatter={(value) => {
-                          const sIdx = parseInt(String(value).replace("series_", ""), 10);
-                          const series = selectedFeatureObj.timeline_series?.[sIdx];
-                          return (
-                            <span className={`text-[11px] font-medium ${series?.is_oem ? "font-bold text-blue-700" : "text-slate-700"}`}>
-                              {series ? `${series.name} (${series.company})` : value}
-                            </span>
-                          );
-                        }}
-                        wrapperStyle={{ fontSize: "11px", paddingTop: "6px" }}
-                      />
-                      {selectedFeatureObj.timeline_series.map((series, idx) => (
-                        <Line
-                          key={series.name || idx}
-                          type="monotone"
-                          dataKey={`series_${idx}`}
-                          name={`series_${idx}`}
-                          connectNulls={false}
-                          stroke={series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(idx + 1) % LINE_COLORS.length]}
-                          strokeWidth={series.is_oem ? 3.5 : 2}
-                          strokeDasharray={series.is_oem ? undefined : "4 2"}
-                          dot={{ r: series.is_oem ? 5 : 3.5, strokeWidth: series.is_oem ? 2 : 1 }}
-                          activeDot={{ r: 7 }}
-                        />
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-center text-slate-500">
-                    <p className="text-sm font-semibold text-slate-700">No longitudinal competitor data available for this feature</p>
-                    <p className="text-xs">Feature details are displayed in the comparison table below.</p>
+            {/* EXECUTIVE FEATURE MILESTONE & DEBUT BANNER */}
+            {isFeatureComparisonMode && selectedFeatureObj?.adoption_milestones && (
+              <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/40 to-slate-50 border border-blue-200/80 rounded-xl p-3 mb-3 shadow-2xs">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                        Feature Market Debut & Segment Posture:
+                      </span>
+                      <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        selectedFeatureObj.adoption_milestones.pioneer_is_tata
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                          : selectedFeatureObj.adoption_milestones.tata_intro_year
+                            ? "bg-blue-100 text-blue-800 border border-blue-300"
+                            : "bg-amber-100 text-amber-800 border border-amber-300"
+                      }`}>
+                        <Award className="w-3.5 h-3.5" />
+                        {selectedFeatureObj.adoption_milestones.tata_posture}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      {selectedFeatureObj.adoption_milestones.pioneer_is_tata ? (
+                        <>
+                          Tata {data.model_name} pioneered this feature in the segment in <strong>{selectedFeatureObj.adoption_milestones.pioneer_year}</strong> with <strong>{selectedFeatureObj.adoption_milestones.tata_intro_rate?.toFixed(1)}%</strong> equipment rate.
+                        </>
+                      ) : selectedFeatureObj.adoption_milestones.pioneer_model ? (
+                        <>
+                          First introduced in segment by <strong>{selectedFeatureObj.adoption_milestones.pioneer_model}</strong> in <strong>{selectedFeatureObj.adoption_milestones.pioneer_year}</strong>.
+                          {selectedFeatureObj.adoption_milestones.tata_intro_year ? (
+                            <> Tata {data.model_name} adopted it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>.</>
+                          ) : (
+                            <> Currently not equipped on Tata {data.model_name}.</>
+                          )}
+                        </>
+                      ) : (
+                        <>Not yet introduced by any vehicle in this segment.</>
+                      )}
+                    </p>
                   </div>
+
+                  {selectedFeatureObj.adoption_milestones.timeline_order && selectedFeatureObj.adoption_milestones.timeline_order.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap bg-white/90 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-[11px]">
+                      <span className="font-semibold text-slate-500 mr-0.5">Adoption Sequence:</span>
+                      {selectedFeatureObj.adoption_milestones.timeline_order.map((m, mIdx) => (
+                        <React.Fragment key={m.model_name}>
+                          {mIdx > 0 && <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />}
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold ${
+                            m.is_oem
+                              ? "bg-blue-600 text-white shadow-2xs"
+                              : mIdx === 0
+                                ? "bg-amber-100 text-amber-900 border border-amber-300"
+                                : "bg-slate-100 text-slate-700"
+                          }`}>
+                            {m.model_name} ({m.intro_year})
+                          </span>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* AT-A-GLANCE EXECUTIVE SNAPSHOT CARDS */}
+            {isFeatureComparisonMode && selectedFeatureObj && (
+              <div className="flex flex-wrap sm:flex-nowrap gap-2 mb-2 w-full">
+                {/* Tata Card */}
+                <button
+                  onClick={() => setIsolatedRival(null)}
+                  className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${
+                    !isolatedRival
+                      ? "bg-blue-50/80 border-blue-400 shadow-2xs ring-1 ring-blue-400"
+                      : "bg-white border-blue-200 hover:border-blue-300 hover:bg-blue-50/30"
+                  }`}
+                  title="Click to show all rivals"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold text-blue-900 truncate">
+                      Tata {data.model_name}
+                    </span>
+                    {selectedFeatureObj.adoption_milestones?.pioneer_is_tata && (
+                      <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                        Pioneer
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-base font-bold text-blue-700 my-0.5 leading-tight">
+                    {(selectedFeatureObj.rate_curr ?? 0).toFixed(1)}%
+                  </div>
+                  <div className="text-[10px] text-blue-800 font-medium flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-2.5 h-2.5 text-blue-600" />
+                      {selectedFeatureObj.tata_intro_year ? `Debut: ${selectedFeatureObj.tata_intro_year}` : "Unreleased"}
+                    </span>
+                    {!isolatedRival && (
+                      <span className="text-[9px] font-medium text-blue-600">Active</span>
+                    )}
+                  </div>
+                </button>
+
+                {/* Competitor Cards */}
+                {competitorsList.map((comp, cIdx) => {
+                  const cData = selectedFeatureObj.competitor_rates?.[comp.model_name];
+                  const rate = cData?.current_rate ?? 0;
+                  const isIso = isolatedRival?.toLowerCase() === comp.model_name.toLowerCase();
+                  const isPioneer = selectedFeatureObj.adoption_milestones?.pioneer_model?.toLowerCase() === comp.model_name.toLowerCase();
+                  const compColor = comp.color || cData?.color || LINE_COLORS[(cIdx + 1) % LINE_COLORS.length] || "#ea580c";
+
+                  return (
+                    <button
+                      key={comp.model_name}
+                      onClick={() => setIsolatedRival(isIso ? null : comp.model_name)}
+                      className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${
+                        !isIso
+                          ? "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70"
+                          : "shadow-2xs"
+                      }`}
+                      style={
+                        isIso
+                          ? {
+                              borderColor: compColor,
+                              backgroundColor: `${compColor}14`,
+                              boxShadow: `0 0 0 1px ${compColor}`
+                            }
+                          : undefined
+                      }
+                      title={isIso ? "Click to clear isolation" : `Click to isolate Tata vs ${comp.model_name}`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[11px] font-bold truncate ${
+                            !isIso ? "text-slate-800" : ""
+                          }`}
+                          style={isIso ? { color: compColor } : undefined}
+                        >
+                          {comp.model_name}
+                        </span>
+                        {isPioneer && (
+                          <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                            Pioneer
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-base font-bold my-0.5 leading-tight ${
+                          !isIso ? (rate > 0 ? "text-slate-800" : "text-slate-400") : ""
+                        }`}
+                        style={isIso ? { color: compColor } : undefined}
+                      >
+                        {rate.toFixed(1)}%
+                      </div>
+                      <div className="text-[10px] font-medium flex items-center justify-between text-slate-500">
+                        <span>{cData?.intro_year ? `Debut: ${cData.intro_year}` : "Unreleased"}</span>
+                        {isIso && (
+                          <span
+                            className="text-[9px] font-bold underline cursor-pointer"
+                            style={{ color: compColor }}
+                          >
+                            Clear
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* VIEW MODE SWITCHER & RIVAL FILTER CONTROLS */}
+            {isFeatureComparisonMode && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2 mb-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+                  <button
+                    onClick={() => setFeatureChartMode("timeline")}
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      featureChartMode === "timeline"
+                        ? "bg-white text-blue-700 shadow-2xs font-bold"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Timeline Trajectory (Line)
+                  </button>
+                  <button
+                    onClick={() => setFeatureChartMode("bars")}
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      featureChartMode === "bars"
+                        ? "bg-white text-blue-700 shadow-2xs font-bold"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Adoption Comparison (Bars)
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                  <span className="text-slate-400 text-[11px] font-medium mr-0.5">Filter Rival:</span>
+                  <button
+                    onClick={() => setIsolatedRival(null)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      !isolatedRival
+                        ? "bg-blue-600 text-white font-semibold"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    All Rivals
+                  </button>
+                  {competitorsList.map((comp) => (
+                    <button
+                      key={comp.model_name}
+                      onClick={() => setIsolatedRival(comp.model_name)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        isolatedRival?.toLowerCase() === comp.model_name.toLowerCase()
+                          ? "bg-blue-600 text-white font-semibold"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      vs {comp.model_name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="w-full mt-1">
+              {isFeatureComparisonMode ? (
+                featureChartMode === "bars" ? (
+                  // DIRECT HORIZONTAL BAR COMPARISON CHART (INSTANT AT-A-GLANCE CLARITY)
+                  <div className="h-[340px]">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={280}>
+                      <BarChart
+                        layout="vertical"
+                        data={barComparisonData}
+                        margin={{ top: 12, right: 30, left: 16, bottom: 8 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis
+                          type="number"
+                          domain={[0, 100]}
+                          tickFormatter={(v) => `${v}%`}
+                          stroke="#94a3b8"
+                          fontSize={11}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="name"
+                          stroke="#334155"
+                          fontSize={11}
+                          tickLine={false}
+                          width={130}
+                          tick={{ fontWeight: 600 }}
+                        />
+                        <Tooltip
+                          formatter={(val: any, _name: any, item: any) => {
+                            const payload = item?.payload;
+                            const introTxt = payload?.introYear ? `Debut: ${payload.introYear}` : "Unreleased";
+                            const pioneerTxt = payload?.isPioneer ? " (Segment Pioneer)" : "";
+                            return [`${val}% Equipped | ${introTxt}${pioneerTxt}`, payload?.fullName || payload?.name];
+                          }}
+                          contentStyle={{
+                            backgroundColor: "#ffffff",
+                            borderRadius: "8px",
+                            border: "1px solid #e2e8f0",
+                            fontSize: "11px"
+                          }}
+                        />
+                        <Bar dataKey="rate" radius={[0, 6, 6, 0]} barSize={22}>
+                          {barComparisonData.map((entry, index) => (
+                            <Cell
+                              key={`bar-${index}`}
+                              fill={entry.isOem ? "#2563eb" : entry.color}
+                              stroke={entry.isOem ? "#1d4ed8" : entry.color}
+                              strokeWidth={entry.isOem ? 2 : 1}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  // MULTI-BRAND COMPARISON TIMELINE CHART (LONGITUDINAL)
+                  formattedTimelineData.length > 0 && activeTimelineSeries.length > 0 ? (
+                    <div className="h-[380px]">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={300}>
+                        <LineChart
+                          data={formattedTimelineData}
+                          margin={{ top: 10, right: 30, left: 16, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                          <XAxis
+                            dataKey="label"
+                            stroke="#94a3b8"
+                            fontSize={11}
+                            tickLine={false}
+                            padding={{ left: 40, right: 40 }}
+                          />
+                          <YAxis
+                            stroke="#94a3b8"
+                            fontSize={11}
+                            width={52}
+                            tickMargin={8}
+                            tickFormatter={(v) => `${v}%`}
+                            domain={[0, 100]}
+                          />
+                          <Tooltip
+                            formatter={(val: any, name: any) => {
+                              const sIdx = parseInt(String(name).replace("series_", ""), 10);
+                              const series = activeTimelineSeries[sIdx];
+                              const label = series ? `${series.name} (${series.company})` : name;
+                              if (val === null || val === undefined) {
+                                return ["Not Launched (Pre-Market Entry)", label];
+                              }
+                              const introTxt = series?.intro_year ? ` (Debut: ${series.intro_year})` : "";
+                              return [`${val}% Equipped${introTxt}`, label];
+                            }}
+                            labelFormatter={(label) => `Year: ${label}`}
+                            contentStyle={{
+                              backgroundColor: "#ffffff",
+                              borderRadius: "8px",
+                              border: "1px solid #e2e8f0",
+                              fontSize: "11px"
+                            }}
+                          />
+                          <Legend
+                            formatter={(value) => {
+                              const sIdx = parseInt(String(value).replace("series_", ""), 10);
+                              const series = activeTimelineSeries[sIdx];
+                              return (
+                                <span className={`text-[11px] font-medium ${series?.is_oem ? "font-bold text-blue-700" : "text-slate-700"}`}>
+                                  {series ? `${series.name} (${series.company})` : value}
+                                </span>
+                              );
+                            }}
+                            wrapperStyle={{ fontSize: "11px", paddingTop: "6px" }}
+                          />
+                          {activeTimelineSeries.map((series, idx) => (
+                            <Line
+                              key={series.name || idx}
+                              type="monotone"
+                              dataKey={`series_${idx}`}
+                              name={`series_${idx}`}
+                              connectNulls={false}
+                              stroke={series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(idx + 1) % LINE_COLORS.length]}
+                              strokeWidth={series.is_oem ? 3.8 : 2}
+                              strokeDasharray={series.is_oem ? undefined : "5 3"}
+                              dot={{
+                                r: series.is_oem ? 5 : 3.5,
+                                strokeWidth: series.is_oem ? 2 : 1,
+                                fill: series.is_oem ? "#2563eb" : series.color
+                              }}
+                              activeDot={{ r: series.is_oem ? 8 : 6 }}
+                            />
+                          ))}
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-center text-slate-500">
+                      <p className="text-sm font-semibold text-slate-700">No longitudinal competitor data available for this feature</p>
+                      <p className="text-xs">Feature details are displayed in the comparison table below.</p>
+                    </div>
+                  )
                 )
               ) : (
                 // CATEGORY S-CURVES CHART
@@ -1546,6 +1956,15 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
                     <th className="py-2.5 px-2 text-center min-w-[100px]">Tier</th>
 
+                    {/* MARKET DEBUT COLUMN */}
+                    <th
+                      className="py-2.5 px-2 text-center cursor-pointer hover:bg-slate-100 transition-colors min-w-[130px]"
+                      onClick={() => handleSort("market_debut")}
+                      title="When this feature was first introduced in segment and by Tata"
+                    >
+                      Market Debut {sortField === "market_debut" && (sortAsc ? "↑" : "↓")}
+                    </th>
+
                     {/* TATA MODEL CURRENT AVAILABILITY */}
                     <th
                       className="py-2.5 px-2 text-center cursor-pointer hover:bg-blue-50 transition-colors min-w-[110px] bg-blue-50/50 text-blue-900 border-x border-blue-200"
@@ -1641,43 +2060,109 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                             </span>
                           </td>
 
-                          {/* Tata Model Current Rate */}
-                          <td className="py-2 px-2 text-center bg-blue-50/40 border-x border-blue-100">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${f.rate_curr >= 80
-                                ? "text-blue-800 bg-blue-100"
-                                : f.rate_curr >= 40
-                                  ? "text-blue-700 bg-blue-50"
-                                  : f.rate_curr > 0
-                                    ? "text-slate-700 bg-slate-100"
-                                    : "text-slate-400"
-                                }`}
-                            >
-                              {f.rate_curr > 0 ? `${f.rate_curr.toFixed(1)}%` : "0.0%"}
-                            </span>
+                          {/* Market Debut / Segment Pioneer */}
+                          <td className="py-2 px-2 text-center whitespace-nowrap">
+                            <div className="flex flex-col items-center justify-center gap-0.5">
+                              {f.pioneer_is_tata ? (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                                  <Award className="w-3 h-3 text-emerald-600" />
+                                  Tata Pioneer ({f.tata_intro_year || "Debut"})
+                                </span>
+                              ) : f.pioneer_model ? (
+                                <>
+                                  <span className="text-[11px] font-semibold text-slate-800">
+                                    {f.pioneer_model.replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "")} ({f.pioneer_year})
+                                  </span>
+                                  <span className="text-[10px] text-slate-500">
+                                    {f.tata_intro_year
+                                      ? (f.rate_curr > 0 ? `Tata: ${f.tata_intro_year}` : `Tata: Phased Out (${f.tata_intro_year})`)
+                                      : "Tata: Unreleased"}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-slate-400 text-xs">—</span>
+                              )}
+                            </div>
                           </td>
 
-                          {/* Competitor Columns */}
+                          {/* Tata Model Current Rate & Debut */}
+                          <td className="py-2 px-2 text-center bg-blue-50/40 border-x border-blue-100">
+                            <div className="flex flex-col items-center justify-center gap-0.5">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${f.rate_curr >= 80
+                                  ? "text-blue-800 bg-blue-100"
+                                  : f.rate_curr >= 40
+                                    ? "text-blue-700 bg-blue-50"
+                                    : f.rate_curr > 0
+                                      ? "text-slate-700 bg-slate-100"
+                                      : "text-slate-400"
+                                  }`}
+                              >
+                                {f.rate_curr > 0 ? `${f.rate_curr.toFixed(1)}%` : "0.0%"}
+                              </span>
+                              {f.rate_curr > 0 ? (
+                                f.tata_intro_year ? (
+                                  <span className="text-[10px] font-medium text-blue-700">
+                                    Since {f.tata_intro_year}
+                                  </span>
+                                ) : null
+                              ) : f.tata_intro_year ? (
+                                <span
+                                  className="text-[10px] font-medium text-slate-500"
+                                  title={`Introduced in ${f.tata_intro_year}, phased out in current generation`}
+                                >
+                                  Phased Out
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 font-normal">
+                                  Unreleased
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Competitor Columns & Debuts */}
                           {competitorsList.map((comp) => {
                             const compData = f.competitor_rates?.[comp.model_name];
                             const rate = compData?.current_rate;
+                            const introYr = compData?.intro_year;
 
                             return (
                               <td key={comp.model_name} className="py-2 px-2 text-center">
-                                {rate !== undefined && rate > 0 ? (
-                                  <span
-                                    className={`inline-block px-1.5 py-0.5 rounded font-semibold text-xs ${rate >= 80
-                                      ? "text-slate-800 bg-slate-100"
-                                      : rate >= 40
-                                        ? "text-slate-700 bg-slate-50"
-                                        : "text-slate-600 bg-slate-50"
-                                      }`}
-                                  >
-                                    {rate.toFixed(1)}%
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-400 font-medium">0.0%</span>
-                                )}
+                                <div className="flex flex-col items-center justify-center gap-0.5">
+                                  {rate !== undefined && rate > 0 ? (
+                                    <span
+                                      className={`inline-block px-1.5 py-0.5 rounded font-semibold text-xs ${rate >= 80
+                                        ? "text-slate-800 bg-slate-100"
+                                        : rate >= 40
+                                          ? "text-slate-700 bg-slate-50"
+                                          : "text-slate-600 bg-slate-50"
+                                        }`}
+                                    >
+                                      {rate.toFixed(1)}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 font-medium text-xs">0.0%</span>
+                                  )}
+                                  {rate !== undefined && rate > 0 ? (
+                                    introYr ? (
+                                      <span className="text-[10px] font-medium text-slate-600">
+                                        Since {introYr}
+                                      </span>
+                                    ) : null
+                                  ) : introYr ? (
+                                    <span
+                                      className="text-[10px] font-medium text-slate-500"
+                                      title={`Introduced in ${introYr}, phased out in current generation`}
+                                    >
+                                      Phased Out
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 font-normal">
+                                      Unreleased
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                             );
                           })}
