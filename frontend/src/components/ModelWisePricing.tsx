@@ -293,9 +293,12 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           vehicle_type: vehicleType
         });
         if (res.data?.status === "success" && Array.isArray(res.data.models)) {
-          setModels(res.data.models);
+          const validModels = res.data.models.filter(
+            (m: PriceModelMeta) => m.model_name.toUpperCase() !== "SAFARI STORME"
+          );
+          setModels(validModels);
           // Keep existing selection if available in new models list, else default to "" (Select Tata Model)
-          const hasExisting = res.data.models.some((m: PriceModelMeta) => m.model_name === selectedModel);
+          const hasExisting = validModels.some((m: PriceModelMeta) => m.model_name === selectedModel);
           if (!hasExisting) {
             setSelectedModel("");
             setData(null);

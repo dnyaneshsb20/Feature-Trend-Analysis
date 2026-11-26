@@ -210,8 +210,11 @@ def get_available_price_models(company: str = "TATA", vehicle_type: str = "ICE")
     rows = cursor.fetchall()
 
     result = []
+    DISCONTINUED_MODELS = {"SAFARI STORME"}
     for r in rows:
         m_name = r["model_name"]
+        if m_name.strip().upper() in DISCONTINUED_MODELS:
+            continue
         # Check historical generation count
         cursor.execute("""
             SELECT COUNT(DISTINCT model_id) as gen_cnt

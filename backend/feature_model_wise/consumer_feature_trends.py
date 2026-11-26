@@ -634,12 +634,28 @@ def _compute_detailed_competitor_trends(
                 "variant_count": g.get("variant_count", 0)
             })
 
-        # Find first year where Tata rate > 0; drop all pre-intro 0% points
+        # Find first year where Tata rate > 0; drop all pre-intro 0% points.
+        # If Tata never introduced the feature (all points 0%), omit points completely (0% == absent).
         tata_first_intro_idx = next((i for i, pt in enumerate(tata_points_raw) if pt["rate"] > 0), None)
-        if tata_first_intro_idx is not None and tata_first_intro_idx > 0:
+        if tata_first_intro_idx is not None:
             tata_points = tata_points_raw[tata_first_intro_idx:]
+            # Anchor active live generation to 2026 if its start year is earlier (e.g. '2024-2026') and rate > 0
+            last_gen = model_generations[-1] if model_generations else None
+            if (
+                last_gen
+                and last_gen.get("is_live")
+                and tata_points
+                and tata_points[-1]["year"] < 2026
+                and tata_points[-1]["rate"] > 0
+            ):
+                tata_points.append({
+                    "year": 2026,
+                    "rate": tata_points[-1]["rate"],
+                    "gen_label": last_gen.get("gen_label", "2026"),
+                    "variant_count": last_gen.get("variant_count", 0)
+                })
         else:
-            tata_points = tata_points_raw
+            tata_points = []
 
         tata_series = {
             "name": f"Tata {model_name}",
@@ -720,11 +736,23 @@ def _compute_detailed_competitor_trends(
                 curr_floor = fl_val
                 curr_variant = fl_variant
 
+            # If the last point is live 2026 and its rate is 0, but the previous generation spans up to 2026 and had rate > 0,
+            # carry forward the active generation rate to 2026 so live showroom reflects the active facelift/gen
+            if len(r_points) >= 2 and r_points[-1]["year"] == 2026 and r_points[-1]["rate"] == 0.0:
+                prev_pt = r_points[-2]
+                if prev_pt["rate"] > 0 and ("2026" in str(prev_pt.get("gen_label", "")) or prev_pt.get("year", 0) >= 2024):
+                    r_points[-1]["rate"] = prev_pt["rate"]
+                    curr_rate = prev_pt["rate"]
+                    r_rates_by_year[2026] = prev_pt["rate"]
+                    r_rates_by_gen["2026"] = prev_pt["rate"]
+
             # Strip leading 0% points before the competitor introduced the feature.
-            # Pre-intro zeros add no information and clutter the graph with flat zero lines.
+            # If the competitor never introduced the feature (all 0%), omit points completely (0% == absent).
             r_first_intro_idx = next((i for i, pt in enumerate(r_points) if pt["rate"] > 0), None)
-            if r_first_intro_idx is not None and r_first_intro_idx > 0:
+            if r_first_intro_idx is not None:
                 r_points = r_points[r_first_intro_idx:]
+            else:
+                r_points = []
 
             comp_rates_dict[r_name] = {
                 "company_name": r["company_name"],
@@ -1105,7 +1133,11 @@ def get_available_models(
     """, params_live)
     live_map = {r["model_name"]: dict(r) for r in c.fetchall()}
 
-    all_models = sorted(set(list(hist_map.keys()) + list(live_map.keys())))
+    DISCONTINUED_MODELS = {"SAFARI STORME"}
+    all_models = [
+        m for m in sorted(set(list(hist_map.keys()) + list(live_map.keys())))
+        if m.strip().upper() not in DISCONTINUED_MODELS
+    ]
     rows = []
     for m_name in all_models:
         h = hist_map.get(m_name, {})
