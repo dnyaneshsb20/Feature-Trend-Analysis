@@ -804,21 +804,22 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     }
 
     return {
-      minTimelineYear: axisStart,
+      minTimelineYear: axisStart - 2, // domain extends left for 0% anchor (no tick shown here)
       maxTimelineYear: axisEnd,
-      timelineTicks: ticks,
+      timelineTicks: ticks,           // ticks still start at axisStart so no extra year label appears
       timelineYears: sortedDataYears
     };
   }, [activeTimelineSeries]);
 
-  // Combine all active data years plus 2026 anchor (if not present) so lines extend across the timeline
+  // Combine all active data years plus left-edge 0% origin anchor and 2026 anchor
   const chartYears = useMemo(() => {
     const set = new Set<number>(timelineYears);
     if (timelineYears.length > 0) {
+      set.add(minTimelineYear); // origin anchor at 0%
       set.add(2026);
     }
     return Array.from(set).sort((a, b) => a - b);
-  }, [timelineYears]);
+  }, [timelineYears, minTimelineYear]);
 
   const formattedTimelineData = useMemo(() => {
     if (!isFeatureComparisonMode || !activeTimelineSeries || activeTimelineSeries.length === 0 || chartYears.length === 0) {
@@ -828,6 +829,15 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       const row: Record<string, any> = { year: yr, label: String(yr) };
       activeTimelineSeries.forEach((series, sIdx) => {
         const introYr: number | null | undefined = series.intro_year;
+
+        // Origin anchor: every series has 0% at the left edge so a line visually connects to the bottom-left corner
+        if (yr === minTimelineYear) {
+          row[`series_${sIdx}`] = 0.0;
+          row[`series_${sIdx}_isMilestone`] = false;
+          row[`series_${sIdx}_gen`] = null;
+          return;
+        }
+
         if (introYr === null || introYr === undefined || yr < introYr) {
           row[`series_${sIdx}`] = null;
           row[`series_${sIdx}_isMilestone`] = false;
@@ -884,23 +894,20 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       data.generations.length === 0
     )
       return [];
-    const rows = data.generations.map((g) => {
+    return data.generations.map((g) => {
       const row: Record<string, any> = {
         label: g.gen_label,
         year: g.year_range
       };
-      let hasAnyNonZero = false;
       activeChartSeries.forEach((series, idx) => {
         const pt = series.data?.find(
           (d) => String(d.year) === String(g.year_range) || String(d.year) === String(g.gen_label)
         );
-        const val = pt && pt.rate > 0 ? pt.rate : null;
+        const val = pt && typeof pt.rate === "number" ? pt.rate : 0.0;
         row[`feature_${idx}`] = val;
-        if (val !== null) hasAnyNonZero = true;
       });
-      return { row, hasAnyNonZero };
+      return row;
     });
-    return rows.filter((r) => r.hasAnyNonZero).map((r) => r.row);
   }, [isFeatureComparisonMode, activeChartSeries, data?.generations]);
 
   const handleSort = (field: string) => {
@@ -1486,13 +1493,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                         Feature Market Debut & Segment Posture:
                       </span>
-                      <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                        selectedFeatureObj.adoption_milestones.pioneer_is_tata
-                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                          : selectedFeatureObj.adoption_milestones.tata_intro_year
-                            ? "bg-blue-100 text-blue-800 border border-blue-300"
-                            : "bg-amber-100 text-amber-800 border border-amber-300"
-                      }`}>
+                      <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${selectedFeatureObj.adoption_milestones.pioneer_is_tata
+                        ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                        : selectedFeatureObj.adoption_milestones.tata_intro_year
+                          ? "bg-blue-100 text-blue-800 border border-blue-300"
+                          : "bg-amber-100 text-amber-800 border border-amber-300"
+                        }`}>
                         <Award className="w-3.5 h-3.5" />
                         {selectedFeatureObj.adoption_milestones.tata_posture}
                       </span>
@@ -1523,13 +1529,12 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       {selectedFeatureObj.adoption_milestones.timeline_order.map((m, mIdx) => (
                         <React.Fragment key={m.model_name}>
                           {mIdx > 0 && <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />}
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold ${
-                            m.is_oem
-                              ? "bg-blue-600 text-white shadow-2xs"
-                              : mIdx === 0
-                                ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                : "bg-slate-100 text-slate-700"
-                          }`}>
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold ${m.is_oem
+                            ? "bg-blue-600 text-white shadow-2xs"
+                            : mIdx === 0
+                              ? "bg-amber-100 text-amber-900 border border-amber-300"
+                              : "bg-slate-100 text-slate-700"
+                            }`}>
                             {m.model_name} ({m.intro_year})
                           </span>
                         </React.Fragment>
@@ -1546,11 +1551,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 {/* Tata Card */}
                 <button
                   onClick={() => setIsolatedRival(null)}
-                  className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${
-                    !isolatedRival
-                      ? "bg-blue-50/80 border-blue-400 shadow-2xs ring-1 ring-blue-400"
-                      : "bg-white border-blue-200 hover:border-blue-300 hover:bg-blue-50/30"
-                  }`}
+                  className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${!isolatedRival
+                    ? "bg-blue-50/80 border-blue-400 shadow-2xs ring-1 ring-blue-400"
+                    : "bg-white border-blue-200 hover:border-blue-300 hover:bg-blue-50/30"
+                    }`}
                   title="Click to show all rivals"
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -1589,27 +1593,25 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     <button
                       key={comp.model_name}
                       onClick={() => setIsolatedRival(isIso ? null : comp.model_name)}
-                      className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${
-                        !isIso
-                          ? "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70"
-                          : "shadow-2xs"
-                      }`}
+                      className={`py-1.5 px-2.5 rounded-lg border text-left transition-all cursor-pointer flex-1 min-w-[130px] sm:min-w-0 ${!isIso
+                        ? "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70"
+                        : "shadow-2xs"
+                        }`}
                       style={
                         isIso
                           ? {
-                              borderColor: compColor,
-                              backgroundColor: `${compColor}14`,
-                              boxShadow: `0 0 0 1px ${compColor}`
-                            }
+                            borderColor: compColor,
+                            backgroundColor: `${compColor}14`,
+                            boxShadow: `0 0 0 1px ${compColor}`
+                          }
                           : undefined
                       }
                       title={isIso ? "Click to clear isolation" : `Click to isolate Tata vs ${comp.model_name}`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span
-                          className={`text-[11px] font-bold truncate ${
-                            !isIso ? "text-slate-800" : ""
-                          }`}
+                          className={`text-[11px] font-bold truncate ${!isIso ? "text-slate-800" : ""
+                            }`}
                           style={isIso ? { color: compColor } : undefined}
                         >
                           {comp.model_name}
@@ -1621,9 +1623,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         )}
                       </div>
                       <div
-                        className={`text-base font-bold my-0.5 leading-tight ${
-                          !isIso ? (rate > 0 ? "text-slate-800" : "text-slate-400") : ""
-                        }`}
+                        className={`text-base font-bold my-0.5 leading-tight ${!isIso ? (rate > 0 ? "text-slate-800" : "text-slate-400") : ""
+                          }`}
                         style={isIso ? { color: compColor } : undefined}
                       >
                         {rate.toFixed(1)}%
@@ -1659,11 +1660,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   <span className="text-slate-400 text-[11px] font-medium mr-0.5">Filter Rival:</span>
                   <button
                     onClick={() => setIsolatedRival(null)}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                      !isolatedRival
-                        ? "bg-blue-600 text-white font-semibold"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${!isolatedRival
+                      ? "bg-blue-600 text-white font-semibold"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
                   >
                     All Rivals
                   </button>
@@ -1671,11 +1671,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     <button
                       key={comp.model_name}
                       onClick={() => setIsolatedRival(comp.model_name)}
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                        isolatedRival?.toLowerCase() === comp.model_name.toLowerCase()
-                          ? "bg-blue-600 text-white font-semibold"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                      }`}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${isolatedRival?.toLowerCase() === comp.model_name.toLowerCase()
+                        ? "bg-blue-600 text-white font-semibold"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
                     >
                       vs {comp.model_name}
                     </button>
@@ -1689,137 +1688,139 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 // MULTI-BRAND COMPARISON TIMELINE CHART (LONGITUDINAL)
                 formattedTimelineData.length > 0 && activeTimelineSeries.length > 0 ? (
                   <div className="h-[380px]">
-                      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={300}>
-                        <LineChart
-                          data={formattedTimelineData}
-                          margin={{ top: 10, right: 30, left: 16, bottom: 0 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                          <XAxis
-                            dataKey="year"
-                            type="number"
-                            scale="linear"
-                            domain={[minTimelineYear, maxTimelineYear]}
-                            ticks={timelineTicks}
-                            tickFormatter={(v) => String(v)}
-                            stroke="#94a3b8"
-                            fontSize={11}
-                            tickLine={false}
-                            padding={{ left: 24, right: 24 }}
-                          />
-                          <YAxis
-                            stroke="#94a3b8"
-                            fontSize={11}
-                            width={52}
-                            tickMargin={8}
-                            tickFormatter={(v) => `${v}%`}
-                            domain={[0, 100]}
-                          />
-                          <Tooltip
-                            content={({ active, payload, label }) => {
-                              if (!active || !payload || payload.length === 0) return null;
-                              return (
-                                <div className="bg-white rounded-lg border border-slate-200 shadow-md p-2.5 text-[11px] min-w-[240px]">
-                                  <div className="font-bold text-slate-800 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between">
-                                    <span>Calendar Year: {label}</span>
-                                    <span className="text-[10px] font-normal text-slate-500">Adoption Rate</span>
-                                  </div>
-                                  <div className="space-y-1.5">
-                                    {payload.map((entry: any) => {
-                                      const sIdx = parseInt(String(entry.dataKey).replace("series_", ""), 10);
-                                      const series = activeTimelineSeries[sIdx];
-                                      if (!series) return null;
-                                      const val = entry.value;
-                                      const isMilestone = entry.payload?.[`series_${sIdx}_isMilestone`];
-                                      const genLabel = entry.payload?.[`series_${sIdx}_gen`];
-                                      const color = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(sIdx + 1) % LINE_COLORS.length];
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={300}>
+                      <LineChart
+                        data={formattedTimelineData}
+                        margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <XAxis
+                          dataKey="year"
+                          type="number"
+                          scale="linear"
+                          domain={[minTimelineYear, maxTimelineYear]}
+                          ticks={timelineTicks}
+                          tickFormatter={(v) => String(v)}
+                          stroke="#94a3b8"
+                          fontSize={11}
+                          tickLine={false}
+                          padding={{ left: 0, right: 24 }}
+                        />
+                        <YAxis
+                          stroke="#94a3b8"
+                          fontSize={11}
+                          width={52}
+                          tickMargin={8}
+                          tickFormatter={(v) => `${v}%`}
+                          domain={[0, 100]}
+                        />
+                        <Tooltip
+                          content={({ active, payload, label }) => {
+                            if (!active || !payload || payload.length === 0 || !label) return null;
+                            const numLabel = Number(label);
+                            if (!Number.isInteger(numLabel)) return null;
+                            return (
+                              <div className="bg-white rounded-lg border border-slate-200 shadow-md p-2.5 text-[11px] min-w-[240px]">
+                                <div className="font-bold text-slate-800 pb-1.5 mb-1.5 border-b border-slate-100 flex items-center justify-between">
+                                  <span>Calendar Year: {label}</span>
+                                  <span className="text-[10px] font-normal text-slate-500">Adoption Rate</span>
+                                </div>
+                                <div className="space-y-1.5">
+                                  {payload.map((entry: any) => {
+                                    const sIdx = parseInt(String(entry.dataKey).replace("series_", ""), 10);
+                                    const series = activeTimelineSeries[sIdx];
+                                    if (!series) return null;
+                                    const val = entry.value;
+                                    const isMilestone = entry.payload?.[`series_${sIdx}_isMilestone`];
+                                    const genLabel = entry.payload?.[`series_${sIdx}_gen`];
+                                    const color = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(sIdx + 1) % LINE_COLORS.length];
 
-                                      if (val === null || val === undefined || Number(val) <= 0) {
-                                        return (
-                                          <div key={entry.dataKey} className="flex items-center justify-between text-slate-400">
-                                            <span className="flex items-center gap-1.5">
-                                              <span className="w-2 h-2 rounded-full bg-slate-300" />
-                                              <span>{series.name}</span>
-                                            </span>
-                                            <span className="text-[10px]">
-                                              {series.intro_year ? `Debut: ${series.intro_year}` : "Unreleased"}
-                                            </span>
-                                          </div>
-                                        );
-                                      }
-
+                                    if (val === null || val === undefined || Number(val) <= 0) {
                                       return (
-                                        <div key={entry.dataKey} className="flex flex-col gap-0.5">
-                                          <div className="flex items-center justify-between font-medium">
-                                            <span className="flex items-center gap-1.5">
-                                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                                              <span className={series.is_oem ? "font-bold text-blue-700" : "text-slate-800"}>
-                                                {series.name} ({series.company})
-                                              </span>
-                                            </span>
-                                            <span className="font-bold text-slate-900">{Number(val).toFixed(1)}%</span>
-                                          </div>
-                                          {genLabel && (
-                                            <div className="text-[10px] text-slate-500 pl-4 flex items-center gap-1.5">
-                                              <span>{genLabel}</span>
-                                            </div>
-                                          )}
+                                        <div key={entry.dataKey} className="flex items-center justify-between text-slate-400">
+                                          <span className="flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-slate-300" />
+                                            <span>{series.name}</span>
+                                          </span>
+                                          <span className="text-[10px]">
+                                            {series.intro_year ? `Debut: ${series.intro_year}` : "Unreleased"}
+                                          </span>
                                         </div>
                                       );
-                                    })}
-                                  </div>
+                                    }
+
+                                    return (
+                                      <div key={entry.dataKey} className="flex flex-col gap-0.5">
+                                        <div className="flex items-center justify-between font-medium">
+                                          <span className="flex items-center gap-1.5">
+                                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                                            <span className={series.is_oem ? "font-bold text-blue-700" : "text-slate-800"}>
+                                              {series.name} ({series.company})
+                                            </span>
+                                          </span>
+                                          <span className="font-bold text-slate-900">{Number(val).toFixed(1)}%</span>
+                                        </div>
+                                        {genLabel && (
+                                          <div className="text-[10px] text-slate-500 pl-4 flex items-center gap-1.5">
+                                            <span>{genLabel}</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                                 </div>
-                              );
-                            }}
-                          />
-                          <Legend
-                            formatter={(value) => {
-                              const sIdx = parseInt(String(value).replace("series_", ""), 10);
-                              const series = activeTimelineSeries[sIdx];
-                              return (
-                                <span className={`text-[11px] font-medium ${series?.is_oem ? "font-bold text-blue-700" : "text-slate-700"}`}>
-                                  {series ? `${series.name} (${series.company})` : value}
-                                </span>
-                              );
-                            }}
-                            wrapperStyle={{ fontSize: "11px", paddingTop: "6px" }}
-                          />
-                          {activeTimelineSeries.map((series, idx) => {
-                            const lineColor = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(idx + 1) % LINE_COLORS.length];
-                            return (
-                              <Line
-                                key={series.name || idx}
-                                type="monotone"
-                                dataKey={`series_${idx}`}
-                                name={`series_${idx}`}
-                                connectNulls={true}
-                                stroke={lineColor}
-                                strokeWidth={series.is_oem ? 3.8 : 2}
-                                strokeDasharray={series.is_oem ? undefined : "5 3"}
-                                dot={(dotProps: any) => {
-                                  const { cx, cy, value, payload } = dotProps;
-                                  if (value === null || value === undefined || Number(value) <= 0) return null;
-                                  const isMilestone = payload?.[`series_${idx}_isMilestone`];
-                                  if (!isMilestone) return null; // Draw markers ONLY at actual generation milestones
-                                  return (
-                                    <circle
-                                      key={`dot-${idx}-${payload.year}`}
-                                      cx={cx}
-                                      cy={cy}
-                                      r={series.is_oem ? 6 : 4.5}
-                                      stroke="#ffffff"
-                                      strokeWidth={series.is_oem ? 2.5 : 1.8}
-                                      fill={lineColor}
-                                    />
-                                  );
-                                }}
-                                activeDot={{ r: series.is_oem ? 8 : 6 }}
-                              />
+                              </div>
                             );
-                          })}
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
+                          }}
+                        />
+                        <Legend
+                          formatter={(value) => {
+                            const sIdx = parseInt(String(value).replace("series_", ""), 10);
+                            const series = activeTimelineSeries[sIdx];
+                            return (
+                              <span className={`text-[11px] font-medium ${series?.is_oem ? "font-bold text-blue-700" : "text-slate-700"}`}>
+                                {series ? `${series.name} (${series.company})` : value}
+                              </span>
+                            );
+                          }}
+                          wrapperStyle={{ fontSize: "11px", paddingTop: "6px" }}
+                        />
+                        {activeTimelineSeries.map((series, idx) => {
+                          const lineColor = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(idx + 1) % LINE_COLORS.length];
+                          return (
+                            <Line
+                              key={series.name || idx}
+                              type="monotone"
+                              dataKey={`series_${idx}`}
+                              name={`series_${idx}`}
+                              connectNulls={true}
+                              stroke={lineColor}
+                              strokeWidth={series.is_oem ? 3.8 : 2}
+                              strokeDasharray={series.is_oem ? undefined : "5 3"}
+                              dot={(dotProps: any) => {
+                                const { cx, cy, value, payload } = dotProps;
+                                if (value === null || value === undefined || Number(value) <= 0) return null;
+                                const isMilestone = payload?.[`series_${idx}_isMilestone`];
+                                if (!isMilestone) return null; // Draw markers ONLY at actual generation milestones
+                                return (
+                                  <circle
+                                    key={`dot-${idx}-${payload.year}`}
+                                    cx={cx}
+                                    cy={cy}
+                                    r={series.is_oem ? 6 : 4.5}
+                                    stroke="#ffffff"
+                                    strokeWidth={series.is_oem ? 2.5 : 1.8}
+                                    fill={lineColor}
+                                  />
+                                );
+                              }}
+                              activeDot={{ r: series.is_oem ? 8 : 6 }}
+                            />
+                          );
+                        })}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                 ) : (
                   <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-center text-slate-500">
                     <p className="text-sm font-semibold text-slate-700">No active adoption trajectory available for this feature</p>
@@ -1858,9 +1859,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                             ? `${feat.feature_name} (${feat.spec_value})`
                             : feat ? feat.feature_name : name;
                           if (val === null || val === undefined || Number(val) <= 0) {
-                            return ["Not Equipped", displayName];
+                            return ["0.0% (Not Equipped)", displayName];
                           }
-                          return [`${val}% Availability`, displayName];
+                          return [`${Number(val).toFixed(1)}% Availability`, displayName];
                         }}
                         labelFormatter={(label) => `Generation: ${label}`}
                         contentStyle={{
@@ -2228,11 +2229,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                               return (
                                 <div className="flex items-center justify-center">
                                   <div
-                                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold shadow-2xs ${
-                                      isComp
-                                        ? "bg-amber-50 text-amber-900 border border-amber-200"
-                                        : "bg-blue-50/80 text-blue-900 border border-blue-200"
-                                    }`}
+                                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold shadow-2xs ${isComp
+                                      ? "bg-amber-50 text-amber-900 border border-amber-200"
+                                      : "bg-blue-50/80 text-blue-900 border border-blue-200"
+                                      }`}
                                     title={
                                       isComp
                                         ? info.tataFloor
@@ -2245,9 +2245,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                       ₹{info.floor.toFixed(2)}L
                                     </span>
                                     <span
-                                      className={`text-[10px] font-semibold bg-white/90 px-1.5 py-0.5 rounded border ${
-                                        isComp ? "text-amber-800 border-amber-300" : "text-blue-700 border-blue-300"
-                                      }`}
+                                      className={`text-[10px] font-semibold bg-white/90 px-1.5 py-0.5 rounded border ${isComp ? "text-amber-800 border-amber-300" : "text-blue-700 border-blue-300"
+                                        }`}
                                     >
                                       {winnerLabel}
                                     </span>
