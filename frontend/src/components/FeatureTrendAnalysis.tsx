@@ -18,7 +18,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
   return (
     <div className="w-full mx-auto pt-1.5 pb-4 animate-fadeIn">
       {/* 1. PRIMARY ANALYSIS MODULE TOGGLE */}
-      {/* <div className="w-full bg-slate-100 p-1.5 rounded-xl border border-slate-200 mb-3.5 flex gap-1.5 shadow-2xs">
+      <div className="w-full bg-slate-100 p-1.5 rounded-xl border border-slate-200 mb-3.5 flex gap-1.5 shadow-2xs">
         <button
           onClick={() => setAnalysisModule("features")}
           className={`w-full py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${analysisModule === "features"
@@ -39,7 +39,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           <IndianRupee className="w-4 h-4" />
           Price Trend Analysis
         </button>
-      </div> */}
+      </div>
 
       {/* 2. SUB-HEADER CARD (TITLE, DESCRIPTION & VIEW MODE TOGGLE) */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4 pb-3 border-b-2 border-blue-600 bg-white p-3 rounded-xl shadow-xs">
@@ -69,7 +69,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
         </div>
 
         {/* Action Controls: Sub-View Mode Toggle (Model Wise vs Segment Wise) */}
-        {/* <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 self-start lg:self-auto">
+        <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 self-start lg:self-auto">
           <button
             onClick={() => setViewMode("model")}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${viewMode === "model"
@@ -80,7 +80,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             <Car className="w-3.5 h-3.5" />
             Model Wise
           </button>
-          Segment Wise commented out for now per requirement
+          {/* Segment Wise commented out for now per requirement */}
           <button
             onClick={() => setViewMode("segment")}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
@@ -93,13 +93,13 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             Segment Wise
           </button>
          
-        </div> */}
+        </div>
       </div>
 
       {/* 2. DYNAMIC MODULE CONTENT */}
       {/* Model Wise Feature Progression (Segment Wise and Price Trends commented out per requirement) */}
-      <ModelWiseProgression vehicleType={vehicleType} />
-      {/*
+      {/* <ModelWiseProgression vehicleType={vehicleType} /> */}
+      
       {analysisModule === "features" ? (
         viewMode === "model" ? (
           <ModelWiseProgression vehicleType={vehicleType} />
@@ -113,7 +113,7 @@ const FeatureTrendAnalysis: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           <SegmentWisePricing vehicleType={vehicleType} />
         )
       )}
-      */}
+     
     </div>
   );
 };

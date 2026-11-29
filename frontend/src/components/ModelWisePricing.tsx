@@ -576,9 +576,35 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
     return data.calendar_era_benchmarks;
   }, [data?.calendar_era_benchmarks]);
 
+  // Multi-brand chart data with 0 origin anchor so all lines connect to the bottom-left corner at 0
+  const multiBrandChartData = useMemo(() => {
+    const rawData = data?.multi_brand_chart_data;
+    if (!rawData || rawData.length === 0) return [];
+
+    const firstPoint = rawData[0];
+    const originPoint: Record<string, any> = {
+      year: (firstPoint.year || 2016) - 1,
+      label: "",
+      tata_base: 0,
+      tata_top: 0,
+      tata_avg: 0,
+    };
+
+    if (data?.competitor_timelines) {
+      data.competitor_timelines.forEach((comp) => {
+        const cleanKey = comp.model_name.replace(/[^a-zA-Z0-9]/g, "_");
+        originPoint[`${cleanKey}_base`] = 0;
+        originPoint[`${cleanKey}_top`] = 0;
+        originPoint[`${cleanKey}_avg`] = 0;
+      });
+    }
+
+    return [originPoint, ...rawData];
+  }, [data?.multi_brand_chart_data, data?.competitor_timelines]);
+
   const [valueMapScope, setValueMapScope] = useState<"sample" | "all" | "entry">("sample");
   const [valueMapView, setValueMapView] = useState<"trim_battle" | "brand_deepdive" | "model_avg">("trim_battle");
-  const [selectedTrimTier, setSelectedTrimTier] = useState<"all" | "base" | "mid" | "top">("all");
+  const [selectedTrimTier, setSelectedTrimTier] = useState<"all" | "base" | "mid" | "top">("base");
   const [selectedBrandModel, setSelectedBrandModel] = useState<string>("TATA");
 
   // Reset selected brand model when Tata model changes
@@ -805,7 +831,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 <Layers className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>Variant Ladder</span>
               </button>
-              <button
+              {/* Competitor Benchmark Tab commented out per requirement */}
+              {/* <button
                 onClick={() => setActiveTab("benchmarking")}
                 className={`h-full px-2 sm:px-2.5 xl:px-3 rounded-[6px] text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 sm:gap-1.5 ${
                   activeTab === "benchmarking" ? "bg-blue-600 text-white shadow-2xs" : "text-slate-600 hover:text-slate-900"
@@ -813,7 +840,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>Competitor Benchmark</span>
-              </button>
+              </button> */}
               <button
                 onClick={() => setActiveTab("valuemap")}
                 className={`h-full px-2 sm:px-2.5 xl:px-3 rounded-[6px] text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 sm:gap-1.5 ${
@@ -1105,7 +1132,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                     Showroom Price Spectrum
                   </button>
-                  {historicalEras && historicalEras.length > 0 && (
+                  {/* Historical Milestones tab commented out per requirement */}
+                  {/* {historicalEras && historicalEras.length > 0 && (
                     <button
                       onClick={() => setActivePricingCard("milestones")}
                       className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activePricingCard === "milestones" ? "bg-blue-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
@@ -1114,14 +1142,14 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       <Calendar className="w-3.5 h-3.5" />
                       Historical Milestones
                     </button>
-                  )}
+                  )} */}
                 </div>
               </div>
 
               {/* CARD 1: PRICE TRAJECTORY */}
               {activePricingCard === "trajectory" && (
                 <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1 border-b border-slate-100">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                         <TrendingUp className="w-4 h-4 text-blue-600" />
@@ -1142,26 +1170,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       </p>
                     </div>
 
-                    {data.inflation_analysis && (
-                      <div className="bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg text-right">
-                        <span className="text-[11px] font-bold text-blue-900 block">
-                          Inflation Adjusted Base Drift: {data.inflation_analysis.real_base_change_pct > 0 ? "+" : ""}
-                          {data.inflation_analysis.real_base_change_pct}%
-                        </span>
-                        <span className="text-[10px] text-blue-700 block">
-                          Nominal: {data.inflation_analysis.nominal_base_change_pct > 0 ? "+" : ""}
-                          {data.inflation_analysis.nominal_base_change_pct}% over {data.inflation_analysis.years_elapsed} yrs
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Trajectory Mode Switcher */}
-                  <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-100 pt-2">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-600">
-                      <span className="font-semibold text-slate-800 text-[11px]">Chart Trajectory View:</span>
-                    </div>
-                    <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1 flex-wrap">
+                    {/* Trajectory Mode Switcher Buttons moved right to the header row */}
+                    <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1 flex-wrap shrink-0">
                       <button
                         onClick={() => setChartViewMode("band")}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all duration-200 cursor-pointer ${chartViewMode === "band"
@@ -1201,8 +1211,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     </div>
                   </div>
 
-                  {/* Chart Area - Animated on EVERY toggle switch */}
-                  <div key={chartViewMode} className="h-[310px] w-full pt-1 transition-opacity duration-300">
+                  {/* Chart Area - Expanded height for spacious Y-axis */}
+                  <div key={chartViewMode} className="h-[380px] w-full pt-1 transition-opacity duration-300">
                     {chartViewMode === "band" ? (
                       <ResponsiveContainer key="container-band" width="100%" height="100%">
                         <ComposedChart
@@ -1220,7 +1230,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           />
                           <YAxis
                             unit="L"
-                            domain={["auto", "auto"]}
+                            domain={[0, "auto"]}
                             tick={{ fill: "#64748b", fontSize: 11 }}
                             axisLine={{ stroke: "#cbd5e1" }}
                             tickMargin={8}
@@ -1295,7 +1305,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       <ResponsiveContainer key={`container-${chartViewMode}`} width="100%" height="100%">
                         <LineChart
                           key={`linechart-${chartViewMode}`}
-                          data={data.multi_brand_chart_data || []}
+                          data={multiBrandChartData}
                           margin={{ top: 10, right: 30, left: 20, bottom: 0 }}
                         >
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -1303,18 +1313,21 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                             dataKey="label"
                             tick={{ fill: "#64748b", fontSize: 11, fontWeight: 600 }}
                             axisLine={{ stroke: "#cbd5e1" }}
-                            padding={{ left: 30, right: 30 }}
+                            padding={{ left: 0, right: 30 }}
                           />
                           <YAxis
                             unit="L"
-                            domain={["auto", "auto"]}
+                            domain={[0, "auto"]}
                             tick={{ fill: "#64748b", fontSize: 11 }}
                             axisLine={{ stroke: "#cbd5e1" }}
                             tickMargin={8}
                             width={55}
                           />
                           <Tooltip
-                            formatter={(val: any, name: any) => [`₹${Number(val).toFixed(2)} Lakh`, name]}
+                            formatter={(val: any, name: any) => {
+                              if (val === null || val === undefined || Number(val) <= 0) return null;
+                              return [`₹${Number(val).toFixed(2)} Lakh`, name];
+                            }}
                             labelStyle={{ display: "none" }}
                             contentStyle={{
                               backgroundColor: "#ffffff",
@@ -1338,7 +1351,11 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                             name={`Tata ${data.model_name}`}
                             stroke="#2563eb"
                             strokeWidth={3}
-                            dot={{ r: 5, fill: "#2563eb" }}
+                            dot={(dotProps: any) => {
+                              const { cx, cy, value } = dotProps;
+                              if (value === null || value === undefined || Number(value) <= 0) return null;
+                              return <circle key={`dot-tata-${cx}`} cx={cx} cy={cy} r={5} fill="#2563eb" />;
+                            }}
                             connectNulls={true}
                             isAnimationActive={true}
                             animationDuration={800}
@@ -1357,7 +1374,11 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                 stroke={comp.color}
                                 strokeWidth={2}
                                 strokeDasharray="4 3"
-                                dot={{ r: 4, fill: comp.color }}
+                                dot={(dotProps: any) => {
+                                  const { cx, cy, value } = dotProps;
+                                  if (value === null || value === undefined || Number(value) <= 0) return null;
+                                  return <circle key={`dot-${cleanKey}-${cx}`} cx={cx} cy={cy} r={4} fill={comp.color} />;
+                                }}
                                 connectNulls={true}
                                 isAnimationActive={true}
                                 animationDuration={800}
@@ -1528,8 +1549,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 </div>
               )}
 
-              {/* 5. HISTORICAL ERA-BY-ERA COMPETITOR BENCHMARKING MATRIX */}
-              {activePricingCard === "milestones" && historicalEras && historicalEras.length > 0 && (
+              {/* 5. HISTORICAL ERA-BY-ERA COMPETITOR BENCHMARKING MATRIX - Commented out per requirement */}
+              {/* {activePricingCard === "milestones" && historicalEras && historicalEras.length > 0 && (
                 <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
                   <div className="border-b border-slate-100 pb-2.5">
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -1621,7 +1642,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   })}
                   </div>
                 </div>
-              )}
+              )} */}
             </div>
           )}
 
@@ -1844,8 +1865,8 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
             </div>
           )}
 
-          {/* TAB 3: COMPETITOR HEAD-TO-HEAD BENCHMARKING */}
-          {activeTab === "benchmarking" && (
+          {/* TAB 3: COMPETITOR HEAD-TO-HEAD BENCHMARKING - Commented out per requirement */}
+          {/* {activeTab === "benchmarking" && (
             <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs space-y-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -1872,7 +1893,6 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {/* Tata Reference Row */}
                     <tr className="bg-blue-50/60 font-bold border-y-2 border-blue-300">
                       <td className="py-2.5 px-3 text-left text-blue-950 font-extrabold flex items-center gap-1.5">
                         <Car className="w-3.5 h-3.5 text-blue-700" />
@@ -1893,7 +1913,6 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       </td>
                     </tr>
 
-                    {/* Competitor Rows */}
                     {data.competitor_benchmarks.map((comp) => {
                       const delta = comp.delta_vs_tata_base;
                       return (
@@ -1925,7 +1944,6 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       );
                     })}
 
-                    {/* Peer Average Summary Row */}
                     <tr className="bg-slate-100 font-bold border-t-2 border-slate-300">
                       <td className="py-2.5 px-3 text-left text-slate-800 font-extrabold">Peer Competitor Average</td>
                       <td className="py-2.5 px-2 text-slate-500">—</td>
@@ -1954,7 +1972,7 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 </table>
               </div>
             </div>
-          )}
+          )} */}
 
           {/* TAB 4: FEATURE-VALUE MAP */}
           {activeTab === "valuemap" && (
@@ -2048,7 +2066,13 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         >
                           <div>
                             <div className="flex items-center justify-between gap-1 mb-1.5">
-                              <span className="text-xs font-bold text-slate-900 truncate">
+                              <span className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                {!b.is_tata && (
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: b.color }}
+                                  />
+                                )}
                                 {b.is_tata ? `Tata ${b.model_name}` : `${b.company_name} ${b.model_name}`}
                               </span>
                               {b.is_tata ? (
@@ -2066,24 +2090,30 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                             <div className="space-y-1 text-[11px]">
                               <div className="flex items-center justify-between text-slate-600">
                                 <span>Entry Floor:</span>
-                                <span className="font-extrabold text-slate-900">
-                                  {b.base_value_score ? `${b.base_value_score} feat/L` : "—"}
+                                <div>
+                                  <span className="font-extrabold" style={{ color: b.color || (b.is_tata ? "#2563eb" : "#0f172a") }}>
+                                    {b.base_value_score ? `${b.base_value_score} feat/L` : "—"}
+                                  </span>
                                   <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.base_price}L)</span>
-                                </span>
+                                </div>
                               </div>
                               <div className="flex items-center justify-between text-slate-600">
                                 <span>Core Mid:</span>
-                                <span className="font-semibold text-slate-800">
-                                  {b.mid_value_score ? `${b.mid_value_score} feat/L` : "—"}
+                                <div>
+                                  <span className="font-semibold" style={{ color: b.color || (b.is_tata ? "#2563eb" : "#1e293b") }}>
+                                    {b.mid_value_score ? `${b.mid_value_score} feat/L` : "—"}
+                                  </span>
                                   <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.mid_price}L)</span>
-                                </span>
+                                </div>
                               </div>
                               <div className="flex items-center justify-between text-slate-600">
                                 <span>Flagship Top:</span>
-                                <span className="font-semibold text-slate-800">
-                                  {b.top_value_score ? `${b.top_value_score} feat/L` : "—"}
+                                <div>
+                                  <span className="font-semibold" style={{ color: b.color || (b.is_tata ? "#2563eb" : "#1e293b") }}>
+                                    {b.top_value_score ? `${b.top_value_score} feat/L` : "—"}
+                                  </span>
                                   <span className="font-normal text-slate-500 text-[9.5px] ml-1">(₹{b.top_price}L)</span>
-                                </span>
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -2092,13 +2122,12 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between">
                             <span className="text-[10px] text-slate-500 font-semibold uppercase">Lineup Avg</span>
                             <span
-                              className={`text-xs font-black px-1.5 py-0.5 rounded ${
-                                (b.avg_value_score || 0) >= 14
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : (b.avg_value_score || 0) >= 12
-                                    ? "bg-blue-100 text-blue-800"
-                                    : "bg-purple-100 text-purple-800"
-                              }`}
+                              style={{
+                                color: b.color || (b.is_tata ? "#2563eb" : "#1e293b"),
+                                backgroundColor: `${b.color || (b.is_tata ? "#2563eb" : "#64748b")}18`,
+                                borderColor: `${b.color || (b.is_tata ? "#2563eb" : "#64748b")}35`
+                              }}
+                              className="text-xs font-black px-2 py-0.5 rounded border"
                             >
                               {b.avg_value_score || 0} feat/L
                             </span>
@@ -2117,16 +2146,6 @@ const ModelWisePricing: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     <div className="flex items-center gap-1.5">
                       <span className="text-[11px] font-bold text-slate-600 uppercase">Trim Tier:</span>
                       <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 gap-1">
-                        <button
-                          onClick={() => setSelectedTrimTier("all")}
-                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                            selectedTrimTier === "all"
-                              ? "bg-blue-600 text-white shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          All Key Tiers
-                        </button>
                         <button
                           onClick={() => setSelectedTrimTier("base")}
                           className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
