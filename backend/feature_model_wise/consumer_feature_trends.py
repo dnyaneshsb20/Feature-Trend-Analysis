@@ -736,6 +736,18 @@ def _compute_detailed_competitor_trends(
                 curr_floor = fl_val
                 curr_variant = fl_variant
 
+            # Monotonicity Ground Truth: Statutory baseline equipment once introduced is 100% standard across all subsequent generations
+            if fname_lower in MANDATORY_BASELINE:
+                comp_intro_seen = False
+                for pt in r_points:
+                    if pt["rate"] >= 30.0 or comp_intro_seen:
+                        comp_intro_seen = True
+                        pt["rate"] = 100.0
+                        r_rates_by_gen[pt["gen_label"]] = 100.0
+                        r_rates_by_year[pt["year"]] = 100.0
+                if comp_intro_seen:
+                    curr_rate = 100.0
+
             # If the last point is live 2026 and its rate is 0, but the previous generation spans up to 2026 and had rate > 0,
             # carry forward the active generation rate to 2026 so live showroom reflects the active facelift/gen
             if len(r_points) >= 2 and r_points[-1]["year"] == 2026 and r_points[-1]["rate"] == 0.0:
@@ -1703,6 +1715,19 @@ def compute_model_progression(
             lifecycle_type = "baseline"
             quadrant = "Mature / Standard Baseline"
             quadrant_color = "emerald"
+            # Monotonicity Ground Truth: Statutory baseline equipment once introduced is 100% standard across all subsequent generations
+            intro_found = False
+            for g in generations:
+                g_lbl = g["gen_label"]
+                if rates_by_gen.get(g_lbl, 0.0) >= 30.0 or intro_found:
+                    intro_found = True
+                    rates_by_gen[g_lbl] = 100.0
+            if intro_found:
+                rate_first = 100.0 if rates_by_gen.get(generations[0]["gen_label"], 0.0) == 100.0 else rate_first
+                rate_latest = 100.0
+                delta_total = round(rate_latest - rate_first, 1)
+                delta_recent = 0.0
+                delta_p = delta_total
         elif superseded_by:
             succ_short = "LED" if "LED" in superseded_by else superseded_by
             lifecycle = f"Replaced by {succ_short}"
