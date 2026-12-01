@@ -324,6 +324,52 @@ interface Props {
   vehicleType?: string;
 }
 
+const formatCarVariantLabel = (modelName: string | null | undefined, rawVariant: string | null | undefined) => {
+  const cleanModel = (modelName || "").replace(/\s+/g, " ").trim();
+  if (!rawVariant) return cleanModel;
+
+  let variant = rawVariant.replace(/\s+/g, " ").trim();
+  const brandPattern = "^(TATA|MARUTI\\s+SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG\\s+MOTOR|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN|CITROEN|BYD|BMW|MERCEDES(?:\\s|-)?BENZ)\\s+";
+
+  variant = variant.replace(new RegExp(brandPattern, "i"), "").trim();
+  variant = variant.replace(/\b\d{4}-\d{4}\b\s*/g, "").trim();
+
+  const baseModel = cleanModel.replace(/\.ev$/i, "").trim();
+  const forms = Array.from(new Set([
+    cleanModel,
+    baseModel,
+    `${baseModel} EV`,
+    `${baseModel}.EV`,
+    `${baseModel}.ev`
+  ].filter(Boolean))).sort((a, b) => b.length - a.length);
+
+  for (let pass = 0; pass < 5; pass++) {
+    variant = variant.replace(new RegExp(brandPattern, "i"), "").trim();
+    variant = variant.replace(/^EV(?:\s+|[.-]+)/i, "").trim();
+
+    let changed = false;
+    for (const form of forms) {
+      const pattern = form
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\\\s/g, "[\\s\\.\\-]+");
+      const next = variant.replace(new RegExp(`^${pattern}(?:\\s+|[.\\-]+|$)`, "i"), "").trim();
+      if (next !== variant) {
+        variant = next;
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) break;
+  }
+
+  variant = variant.replace(/\b\d{4}-\d{4}\b\s*/g, "").trim();
+  variant = variant.replace(/^EV(?:\s+|[.-]+)/i, "").trim();
+  variant = variant.replace(/\s+/g, " ").trim();
+
+  if (!variant) return cleanModel;
+  return `${cleanModel} ${variant}`;
+};
+
 // Helper to determine segment-wide price floor and whether a competitor undercuts Tata
 const getPriceFloorInfo = (f: FeatureRecord, targetModelName?: string) => {
   let floor = f.floor_curr;
@@ -365,9 +411,18 @@ const getPriceFloorInfo = (f: FeatureRecord, targetModelName?: string) => {
     isCompCheaper = false;
   }
 
-  // Strip brand prefixes (e.g. 'TATA ', 'MARUTI SUZUKI ', etc.) so it only displays Car Name + Variant
+  // Normalize the final label in both normal and fallback response paths.
   if (winner) {
-    winner = winner.replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "").trim();
+    const winnerModel = isCompCheaper
+      ? (Object.entries(f.competitor_rates || {}).find(([rivalName, rival]) => {
+          const rawVariant = (rival as any).current_variant;
+          const winnerLower = winner.toLowerCase();
+          return rawVariant === winner
+            || winnerLower.includes(rivalName.toLowerCase())
+            || (typeof rawVariant === "string" && winnerLower.includes(rawVariant.toLowerCase()));
+        })?.[0] || targetModelName)
+      : targetModelName;
+    winner = formatCarVariantLabel(winnerModel, winner);
   }
 
   return {

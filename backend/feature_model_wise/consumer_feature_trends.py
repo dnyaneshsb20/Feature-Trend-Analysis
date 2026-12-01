@@ -89,30 +89,128 @@ def _detect_model_year_range_from_variants(cursor, model_id: int, default_range:
     return default_range
 
 
+def _resolve_live_floor_pair(cursor, model_id: int, feature_ids: set, alias_names: list,
+                             baseline_fallback: bool = False) -> tuple:
+    """Return (price, variant_name) from the exact lowest equipped live variant row."""
+    alias_names = sorted({str(name).lower().strip() for name in alias_names if name})
+    feature_ids = sorted({int(feature_id) for feature_id in feature_ids if isinstance(feature_id, int)})
+
+    conditions = []
+    params = [model_id]
+    if alias_names:
+        placeholders = ",".join("?" for _ in alias_names)
+        conditions.append(f"LOWER(TRIM(f.feature_name)) IN ({placeholders})")
+        params.extend(alias_names)
+    if feature_ids:
+        placeholders = ",".join("?" for _ in feature_ids)
+        conditions.append(f"vf.feature_id IN ({placeholders})")
+        params.extend(feature_ids)
+
+    if conditions:
+        cursor.execute(f"""
+            SELECT v.price_lakhs, v.variant_name
+            FROM variants v
+            JOIN variant_features vf ON v.variant_id = vf.variant_id
+            JOIN features f ON vf.feature_id = f.feature_id
+            WHERE v.model_id = ?
+              AND v.price_lakhs > 0
+              AND ({" OR ".join(conditions)})
+              AND LOWER(TRIM(vf.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil', 'optional')
+            ORDER BY v.price_lakhs ASC, v.variant_id ASC
+            LIMIT 1
+        """, params)
+        row = cursor.fetchone()
+        if row and row[0] is not None and row[0] > 0:
+            return round(row[0], 2), row[1]
+
+    if baseline_fallback:
+        cursor.execute("""
+            SELECT price_lakhs, variant_name
+            FROM variants
+            WHERE model_id = ? AND price_lakhs > 0
+            ORDER BY price_lakhs ASC, variant_id ASC
+            LIMIT 1
+        """, [model_id])
+        row = cursor.fetchone()
+        if row and row[0] is not None and row[0] > 0:
+            return round(row[0], 2), row[1]
+
+    return None, None
+
+
 def _format_car_variant(model_name: str, raw_variant: Optional[str]) -> str:
-    """Format raw variant name into 'Car Name Variant' (e.g. 'Tiago Creative', 'Swift VXi') without brand prefixes."""
-    if not raw_variant:
-        return (model_name or "").strip()
-    v = raw_variant.strip()
-    # Strip leading brand names
-    v = re.sub(r'^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG MOTOR|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+', '', v, flags=re.IGNORECASE)
-    # Strip year ranges like '2020-2026 ', '2024-2026 '
-    v = re.sub(r'\b\d{4}-\d{4}\b\s*', '', v)
-    # Strip internal brand mentions
-    v = re.sub(r'\b(MG MOTOR|MG|Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
-    m_clean = (model_name or "").strip()
+    """
+    Return the clean display label as 'car name variant'.
+    Scraped variants may include a brand, year range, EV suffix, or repeated model name.
+    """
+    m_clean = re.sub(r'\s+', ' ', (model_name or "").strip())
+
+    if not raw_variant or not raw_variant.strip():
+        return m_clean
+
+    v = re.sub(r'\s+', ' ', raw_variant.strip())
+
+    brand_pattern = (
+        r'(?:TATA|MARUTI\s+SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|'
+        r'MG\s+MOTOR|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN|CITROEN|BYD|BMW|MERCEDES[- ]BENZ)'
+    )
+
+    # Remove one or more leading OEM prefixes, then generation ranges.
+    for _ in range(3):
+        v = re.sub(r'^' + brand_pattern + r'[\s-]+', '', v, flags=re.IGNORECASE).strip()
+    v = re.sub(r'\b\d{4}-\d{4}\b[\s-]*', '', v).strip()
+
+    m_base = re.sub(r'\.?ev$', '', m_clean, flags=re.IGNORECASE).strip()
+
+    strip_forms = []
     if m_clean:
-        m_regex = re.escape(m_clean).replace(r'\-', r'[-\s]+').replace(r'\ ', r'[-\s]+')
-        v = re.sub(r'^' + m_regex + r'\s*', '', v, flags=re.IGNORECASE)
-        # Strip again in case brand name or model name was repeated
-        v = re.sub(r'^(MG MOTOR|MG|Maruti Suzuki|Maruti|Tata|Hyundai|Mahindra|Kia|Honda|Toyota|Renault|Nissan|Skoda|Volkswagen)\s+', '', v, flags=re.IGNORECASE)
-        v = re.sub(r'^' + m_regex + r'\s*', '', v, flags=re.IGNORECASE)
-        v = f"{m_clean} {v}"
-    # Normalize spaces
+        strip_forms.append(m_clean)
+    if m_base:
+        strip_forms.extend([
+            m_base,
+            f"{m_base} EV",
+            f"{m_base}.EV",
+            f"{m_base}.ev",
+        ])
+
+    strip_forms = sorted(set(strip_forms), key=len, reverse=True)
+
+    # Repeat because scraped strings can contain model + EV + model again.
+    for _ in range(5):
+        v = re.sub(r'^' + brand_pattern + r'[\s-]+', '', v, flags=re.IGNORECASE).strip()
+        v = re.sub(r'^EV(?:\s+|[.-])+', '', v, flags=re.IGNORECASE).strip()
+
+        changed = False
+        for form in strip_forms:
+            escaped = re.escape(form)
+            escaped = escaped.replace(r'\ ', r'[\s\.\-]+')
+            stripped = re.sub(r'^' + escaped + r'(?:[\s\.\-]+|$)', '', v, flags=re.IGNORECASE).strip()
+            if stripped != v:
+                v = stripped
+                changed = True
+                break
+        if not changed:
+            break
+
+    v = re.sub(r'\b\d{4}-\d{4}\b[\s-]*', '', v).strip()
+    v = re.sub(r'^EV(?:\s+|[.-])+', '', v, flags=re.IGNORECASE).strip()
     v = re.sub(r'\s+', ' ', v).strip()
-    return v
 
+    if not v:
+        return m_clean
 
+    # If the suffix itself still starts with the full or base car name, remove it
+    # instead of rendering "Nexon.ev Nexon EV Creative Plus MR".
+    for form in strip_forms:
+        escaped = re.escape(form).replace(r'\ ', r'[\s\.\-]+')
+        v = re.sub(r'^' + escaped + r'(?:[\s\.\-]+|$)', '', v, flags=re.IGNORECASE).strip()
+
+    v = re.sub(r'^EV(?:\s+|[.-])+', '', v, flags=re.IGNORECASE).strip()
+    v = re.sub(r'\s+', ' ', v).strip()
+
+    if not v:
+        return m_clean
+    return f"{m_clean} {v}"
 
 def _get_tier_rates_for_feature(
     cursor: sqlite3.Cursor, 
@@ -219,7 +317,7 @@ def _inject_model_synthetic_features(
 
     # 1. 6+ Airbags - Count >= 6 only (F05)
     cursor.execute(f"""
-        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs), v.variant_name
+        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs)
         FROM {table_v} v
         JOIN {table_vf} vf ON v.variant_id = vf.variant_id
         JOIN {table_f} f ON vf.feature_id = f.feature_id
@@ -229,7 +327,23 @@ def _inject_model_synthetic_features(
           AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
     """, [model_id] + ([] if is_live else v_params))
     row = cursor.fetchone()
+    floor_variant = None
     if row and row[0] > 0:
+        cursor.execute(f"""
+            SELECT v.variant_name
+            FROM {table_v} v
+            JOIN {table_vf} vf ON v.variant_id = vf.variant_id
+            JOIN {table_f} f ON vf.feature_id = f.feature_id
+            WHERE v.model_id = ?
+              {v_clause if not is_live else ""}
+              AND v.price_lakhs > 0
+              AND f.feature_name = 'No. of Airbags'
+              AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
+            ORDER BY v.price_lakhs ASC, v.variant_id ASC
+            LIMIT 1
+        """, [model_id] + ([] if is_live else v_params))
+        variant_row = cursor.fetchone()
+        floor_variant = variant_row[0] if variant_row else None
         pct = round((row[0] / total_variants) * 100, 1)
         target_dict["6+ Airbags (Standard / Curtain)"] = {
             "feature_id": 999901,
@@ -237,12 +351,12 @@ def _inject_model_synthetic_features(
             "rate": pct,
             "equipped": row[0],
             "floor_price": round(row[1], 2) if row[1] else None,
-            "floor_variant": row[2] if len(row) > 2 else None
+            "floor_variant": floor_variant
         }
 
     # 2. Large Touchscreen (>=10-inch)
     cursor.execute(f"""
-        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs), v.variant_name
+        SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs)
         FROM {table_v} v
         JOIN {table_vf} vf ON v.variant_id = vf.variant_id
         JOIN {table_f} f ON vf.feature_id = f.feature_id
@@ -256,7 +370,27 @@ def _inject_model_synthetic_features(
           )
     """, [model_id] + ([] if is_live else v_params))
     row = cursor.fetchone()
+    floor_variant = None
     if row and row[0] > 0:
+        cursor.execute(f"""
+            SELECT v.variant_name
+            FROM {table_v} v
+            JOIN {table_vf} vf ON v.variant_id = vf.variant_id
+            JOIN {table_f} f ON vf.feature_id = f.feature_id
+            WHERE v.model_id = ?
+              {v_clause if not is_live else ""}
+              AND v.price_lakhs > 0
+              AND f.feature_name = 'Touchscreen Size'
+              AND (
+                  vf.feature_value LIKE '10%' OR vf.feature_value LIKE '11%' OR
+                  vf.feature_value LIKE '12%' OR vf.feature_value LIKE '14%' OR
+                  vf.feature_value LIKE '15%'
+              )
+            ORDER BY v.price_lakhs ASC, v.variant_id ASC
+            LIMIT 1
+        """, [model_id] + ([] if is_live else v_params))
+        variant_row = cursor.fetchone()
+        floor_variant = variant_row[0] if variant_row else None
         pct = round((row[0] / total_variants) * 100, 1)
         target_dict["Large Touchscreen (≥10-inch)"] = {
             "feature_id": 999902,
@@ -264,7 +398,7 @@ def _inject_model_synthetic_features(
             "rate": pct,
             "equipped": row[0],
             "floor_price": round(row[1], 2) if row[1] else None,
-            "floor_variant": row[2] if len(row) > 2 else None
+            "floor_variant": floor_variant
         }
 
     # 3. Universal Automotive Baseline: Power Windows
@@ -737,43 +871,64 @@ def _compute_detailed_competitor_trends(
                 tbl_v = "variants" if is_live else "historical_variants"
 
                 if fname == '6+ Airbags (Standard / Curtain)':
+                    floor_condition = """
+                        f.feature_name = 'No. of Airbags'
+                        AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
+                    """
+                    floor_params = [mid]
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
-                        WHERE v.model_id = ?
-                          AND f.feature_name = 'No. of Airbags'
-                          AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
-                    """, [mid])
+                        WHERE v.model_id = ? AND {floor_condition}
+                    """, floor_params)
                 elif fname == 'Large Touchscreen (≥10-inch)':
+                    floor_condition = """
+                        f.feature_name IN ('Touchscreen Size', 'Touchscreen')
+                        AND (
+                            vf.feature_value LIKE '10%' OR vf.feature_value LIKE '11%' OR
+                            vf.feature_value LIKE '12%' OR vf.feature_value LIKE '14%' OR
+                            vf.feature_value LIKE '15%'
+                        )
+                    """
+                    floor_params = [mid]
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
-                        WHERE v.model_id = ?
-                          AND f.feature_name IN ('Touchscreen Size', 'Touchscreen')
-                          AND (
-                              vf.feature_value LIKE '10%' OR vf.feature_value LIKE '11%' OR 
-                              vf.feature_value LIKE '12%' OR vf.feature_value LIKE '14%' OR 
-                              vf.feature_value LIKE '15%'
-                          )
-                    """, [mid])
+                        WHERE v.model_id = ? AND {floor_condition}
+                    """, floor_params)
                 else:
+                    floor_condition = f"""
+                        LOWER(TRIM(f.feature_name)) IN ({alias_ph})
+                        AND LOWER(TRIM(vf.feature_value)) NOT IN ({neg_ph})
+                    """
+                    floor_params = [mid] + alias_list + neg_list
                     cursor.execute(f"""
-                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
+                        SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                         FROM {tbl_vf} vf
                         JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                         JOIN {tbl_v} v ON vf.variant_id = v.variant_id
-                        WHERE v.model_id = ?
-                          AND LOWER(TRIM(f.feature_name)) IN ({alias_ph})
-                          AND LOWER(TRIM(vf.feature_value)) NOT IN ({neg_ph})
-                    """, [mid] + alias_list + neg_list)
+                        WHERE v.model_id = ? AND {floor_condition}
+                    """, floor_params)
                 q_row = cursor.fetchone()
                 eq_cnt = q_row[0] if q_row else 0
                 fl_val = round(q_row[1], 2) if (q_row and q_row[1] is not None) else None
-                fl_variant = q_row[2] if (q_row and q_row[1] is not None and len(q_row) > 2) else None
+                fl_variant = None
+                if fl_val is not None:
+                    cursor.execute(f"""
+                        SELECT v.variant_name
+                        FROM {tbl_vf} vf
+                        JOIN {tbl_f} f ON vf.feature_id = f.feature_id
+                        JOIN {tbl_v} v ON vf.variant_id = v.variant_id
+                        WHERE v.model_id = ? AND v.price_lakhs > 0 AND {floor_condition}
+                        ORDER BY v.price_lakhs ASC, v.variant_id ASC
+                        LIMIT 1
+                    """, floor_params)
+                    variant_row = cursor.fetchone()
+                    fl_variant = variant_row[0] if variant_row else None
                 g_rate = round((eq_cnt / tot_v) * 100, 1) if tot_v > 0 else 0.0
 
                 r_rates_by_gen[g["year_range"]] = g_rate
@@ -811,14 +966,16 @@ def _compute_detailed_competitor_trends(
                         tbl_vf = "variant_features" if is_live else "historical_variant_features"
                         tbl_f = "features" if is_live else "historical_features"
                         tbl_v = "variants" if is_live else "historical_variants"
+                        esc_condition = """
+                            LOWER(TRIM(f.feature_name)) IN ('electronic stability control (esc)', 'esc', 'esp')
+                            AND LOWER(TRIM(vf.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil')
+                        """
                         cursor.execute(f"""
-                            SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
+                            SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END)
                             FROM {tbl_vf} vf
                             JOIN {tbl_f} f ON vf.feature_id = f.feature_id
                             JOIN {tbl_v} v ON vf.variant_id = v.variant_id
-                            WHERE v.model_id = ?
-                              AND LOWER(TRIM(f.feature_name)) IN ('electronic stability control (esc)', 'esc', 'esp')
-                              AND LOWER(TRIM(vf.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil')
+                            WHERE v.model_id = ? AND {esc_condition}
                         """, [mid])
                         esc_q = cursor.fetchone()
                         if esc_q and esc_q[0] > 0 and tot_v > 0:
@@ -830,17 +987,20 @@ def _compute_detailed_competitor_trends(
                                 curr_rate = esc_rate
                             if not curr_floor and esc_q[1]:
                                 curr_floor = round(esc_q[1], 2)
-                                curr_variant = esc_q[2]
+                                cursor.execute(f"""
+                                    SELECT v.variant_name
+                                    FROM {tbl_vf} vf
+                                    JOIN {tbl_f} f ON vf.feature_id = f.feature_id
+                                    JOIN {tbl_v} v ON vf.variant_id = v.variant_id
+                                    WHERE v.model_id = ? AND v.price_lakhs > 0 AND {esc_condition}
+                                    ORDER BY v.price_lakhs ASC, v.variant_id ASC
+                                    LIMIT 1
+                                """, [mid])
+                                esc_variant_row = cursor.fetchone()
+                                curr_variant = esc_variant_row[0] if esc_variant_row else None
 
-            # If the last point is live 2026 and its rate is 0, but the previous generation spans up to 2026 and had rate > 0,
-            # carry forward the active generation rate to 2026 so live showroom reflects the active facelift/gen
-            if len(r_points) >= 2 and r_points[-1]["year"] == 2026 and r_points[-1]["rate"] == 0.0:
-                prev_pt = r_points[-2]
-                if prev_pt["rate"] > 0 and ("2026" in str(prev_pt.get("gen_label", "")) or prev_pt.get("year", 0) >= 2024):
-                    r_points[-1]["rate"] = prev_pt["rate"]
-                    curr_rate = prev_pt["rate"]
-                    r_rates_by_year[2026] = prev_pt["rate"]
-                    r_rates_by_gen["2026"] = prev_pt["rate"]
+            # Do not carry historical availability into the live showroom.
+            # The current 0.0% remains authoritative for the competitive matrix.
 
             # Strip leading 0% points before the competitor introduced the feature.
             # If the competitor never introduced the feature (all 0%), omit points completely (0% == absent).
@@ -1021,8 +1181,13 @@ def _compute_detailed_competitor_trends(
                 f["floor_winner_curr"] = None
                 f["is_competitor_floor"] = False
 
-        # Compute benchmark peer metrics for feature f
-        peer_curr_rates = [c_data["current_rate"] for c_data in comp_rates_dict.values()]
+        # Peer average includes every competitor in the segment as an availability observation.
+        # Its current 0.0% means the feature is absent from that competitor's current showroom.
+        peer_curr_rates = [
+            c_data["current_rate"]
+            for c_data in comp_rates_dict.values()
+            if isinstance(c_data.get("current_rate"), (int, float))
+        ]
         if peer_curr_rates:
             peer_avg = round(sum(peer_curr_rates) / len(peer_curr_rates), 1)
             peer_max = round(max(peer_curr_rates), 1)
@@ -1073,6 +1238,9 @@ def _compute_detailed_competitor_trends(
         f["delta_vs_peer_avg"] = lead_gap
         f["competitive_status"] = comp_status
         f["feature_tier"] = f_tier
+
+    # Benchmark calculations run against the full historical/current feature set.
+    # The returned matrix is filtered separately after all historical data is built.
 
     tata_leads = []
     tata_gaps = []
@@ -1536,7 +1704,7 @@ def compute_model_progression(
     # When no specific feature category is requested (e.g. initial model selection / overview card),
     # return only the essential model data: available categories, generations, variant counts, and price ranges.
     # Avoid fetching heavy longitudinal feature analytics, competitor matrices, and S-curves.
-    if not category_filter or category_filter.strip() == "" or category_filter in ["All Categories", "All"]:
+    if not category_filter or category_filter.strip() == "":
         available_cats = get_categories_for_model(c, model_name, model_company, vehicle_type)
         specs_data = compute_model_specifications(c, model_name, generations, model_segment_id, model_vt_id)
         conn.close()
@@ -1577,8 +1745,11 @@ def compute_model_progression(
         }
 
     # Build category filter using parameterized queries (F10)
-    cat_condition = "AND fc.category_name = ?"
-    cat_params = [category_filter]
+    cat_condition = ""
+    cat_params = []
+    if category_filter and category_filter.strip().lower() not in ("all categories", "all"):
+        cat_condition = "AND fc.category_name = ?"
+        cat_params = [category_filter]
 
     # Fetch feature equipment per generation
     gen_feature_map: Dict[int, Dict[str, Any]] = {}  # {gen_index: {feature_name: info}}
@@ -1597,7 +1768,17 @@ def compute_model_progression(
                        GROUP_CONCAT(DISTINCT vf.feature_value) as raw_vals_str,
                        COUNT(DISTINCT v.variant_id) as eq_count,
                        MIN(v.price_lakhs) as floor_price,
-                       v.variant_name as floor_variant
+                       (
+                           SELECT v2.variant_name
+                           FROM variants v2
+                           JOIN variant_features vf2 ON v2.variant_id = vf2.variant_id
+                           WHERE v2.model_id = v.model_id
+                             AND vf2.feature_id = f.feature_id
+                             AND v2.price_lakhs > 0
+                             AND LOWER(TRIM(vf2.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil')
+                           ORDER BY v2.price_lakhs ASC, v2.variant_id ASC
+                           LIMIT 1
+                       ) as floor_variant
                 FROM variants v
                 JOIN variant_features vf ON v.variant_id = vf.variant_id
                 JOIN features f ON vf.feature_id = f.feature_id
@@ -1614,7 +1795,17 @@ def compute_model_progression(
                        GROUP_CONCAT(DISTINCT vf.feature_value) as raw_vals_str,
                        COUNT(DISTINCT v.variant_id) as eq_count,
                        MIN(v.price_lakhs) as floor_price,
-                       v.variant_name as floor_variant
+                       (
+                           SELECT v2.variant_name
+                           FROM historical_variants v2
+                           JOIN historical_variant_features vf2 ON v2.variant_id = vf2.variant_id
+                           WHERE v2.model_id = v.model_id
+                             AND vf2.feature_id = f.feature_id
+                             AND v2.price_lakhs > 0
+                             AND LOWER(TRIM(vf2.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil')
+                           ORDER BY v2.price_lakhs ASC, v2.variant_id ASC
+                           LIMIT 1
+                       ) as floor_variant
                 FROM historical_variants v
                 JOIN historical_variant_features vf ON v.variant_id = vf.variant_id
                 JOIN historical_features f ON vf.feature_id = f.feature_id
@@ -1696,6 +1887,16 @@ def compute_model_progression(
             gen_label=g["gen_label"], min_price=g["min_price"]
         )
 
+        # Keep only canonical names for alias families. Raw scraped aliases stay available
+        # in the database, but they must not create duplicate matrix rows.
+        for canonical_name, alias_names in ALIAS_GROUPS.items():
+            if canonical_name not in gen_feature_map[g_idx]:
+                continue
+            canonical_keys = {canonical_name.lower(), *(name.lower() for name in alias_names)}
+            for raw_name in list(gen_feature_map[g_idx].keys()):
+                if raw_name.lower() in canonical_keys and raw_name != canonical_name:
+                    del gen_feature_map[g_idx][raw_name]
+
     # Distinct features across all generations
     all_feature_names = set()
     for g_idx in gen_feature_map:
@@ -1737,26 +1938,18 @@ def compute_model_progression(
         if (not category or category == "Other") and fname in CANONICAL_CATEGORY_MAP:
             category = CANONICAL_CATEGORY_MAP[fname]
 
+        if category.lower().strip() in SPEC_CATEGORIES_TO_EXCLUDE:
+            continue
+
         if category_filter and category_filter not in ["All Categories", "All", "", None]:
             if category.lower().strip() != category_filter.lower().strip():
                 continue
 
-        # Active generation carry-forward for live showroom:
-        # If the latest generation is the live showroom (2024-2026 / is_live) and its rate is 0.0%,
-        # but the preceding platform cycle (spanning into 2024-2026) had rate > 0%,
-        # carry forward the active equipment rate and price floor so live showroom reflects the active facelift/gen
-        if len(generations) >= 2 and generations[-1].get("is_live"):
-            latest_label = generations[-1]["gen_label"]
-            prior_gen = generations[-2]
-            prior_label = prior_gen["gen_label"]
-            prior_rate = rates_by_gen.get(prior_label, 0.0)
-            if rates_by_gen.get(latest_label, 0.0) == 0.0 and prior_rate > 0.0:
-                prior_yr_str = str(prior_gen.get("year_range", ""))
-                if any(yr in prior_yr_str for yr in ["2024", "2025", "2026"]) or prior_gen.get("year", 0) >= 2023 or "2026" in prior_yr_str:
-                    rates_by_gen[latest_label] = prior_rate
-                    floors_by_gen[latest_label] = floors_by_gen.get(prior_label)
-                    floor_variants_by_gen[latest_label] = floor_variants_by_gen.get(prior_label)
+        # Do not carry a historical 0%/positive availability result into the live generation.
+        # A live 0% means no variant currently offers the feature in that showroom; carry-forward
+        # would mislabel it as current availability and would incorrectly supply a historical floor.
 
+        latest_live_debug_rate = rates_by_gen.get(generations[-1]["gen_label"], 0.0)
         rate_first = rates_by_gen[generations[0]["gen_label"]]
         rate_latest = rates_by_gen[generations[-1]["gen_label"]]
         rate_prior = rates_by_gen[generations[-2]["gen_label"]] if len(generations) >= 2 else rate_first
@@ -1833,6 +2026,7 @@ def compute_model_progression(
                 superseded_by = target_succ
 
         # Domain-Accurate Lifecycle Status Determination (F02, F13)
+        carry_forward_floor_applied = False
         is_baseline = fn_lower in MANDATORY_BASELINE
         is_legacy = fn_lower in GENUINE_LEGACY
         is_strategic = (fn_lower in STRATEGIC_FEATURES) or (delta_p >= 20.0) or (rate_latest >= 60.0 and rate_first == 0.0)
@@ -1860,6 +2054,18 @@ def compute_model_progression(
                 delta_total = round(rate_latest - rate_first, 1)
                 delta_recent = 0.0
                 delta_p = delta_total
+
+                if latest_live_debug_rate == 0.0 and floor_latest is None:
+                    for prior_label in reversed(list(rates_by_gen.keys())[:-1]):
+                        prior_floor = floors_by_gen.get(prior_label)
+                        prior_variant = floor_variants_by_gen.get(prior_label)
+                        if prior_floor is not None and prior_variant:
+                            floor_latest = prior_floor
+                            floor_variant_latest = prior_variant
+                            floors_by_gen[generations[-1]["gen_label"]] = prior_floor
+                            floor_variants_by_gen[generations[-1]["gen_label"]] = prior_variant
+                            carry_forward_floor_applied = True
+                            break
         elif superseded_by:
             succ_short = "LED" if "LED" in superseded_by else superseded_by
             lifecycle = f"Replaced by {succ_short}"
@@ -1939,6 +2145,29 @@ def compute_model_progression(
 
         spec_val = _compute_spec_value(fname, list(feature_raw_vals.get(fname, [])))
 
+        # Reconcile baseline/synthetic normalization with live variant evidence.
+        latest_live = generations[-1]
+        original_live_rate = latest_live_debug_rate
+        debug_source = "carry_forward" if carry_forward_floor_applied else "database"
+        if latest_live.get("is_live") and rate_latest > 0 and floor_latest is None:
+            current_alias_names = ALIAS_GROUPS.get(fname, [fname])
+            resolved_floor, resolved_variant = _resolve_live_floor_pair(
+                c,
+                latest_live["model_id"],
+                fids,
+                current_alias_names,
+                baseline_fallback=bool(is_baseline)
+            )
+            if resolved_floor is not None:
+                floor_latest = resolved_floor
+                floor_variant_latest = resolved_variant
+                floors_by_gen[latest_gen_label] = resolved_floor
+                floor_variants_by_gen[latest_gen_label] = resolved_variant
+                if original_live_rate == 0.0:
+                    debug_source = "carry_forward"
+                else:
+                    debug_source = "baseline_normalization" if is_baseline else "feature_lookup"
+
         feature_records.append({
             "feature_name": fname,
             "category_name": category,
@@ -1970,7 +2199,11 @@ def compute_model_progression(
             "is_legacy": is_legacy,
             "coverage": coverage,
             "data_confidence": data_confidence,
-            "data_note": data_note
+            "data_note": data_note,
+            "debug_floor_source": debug_source,
+            "debug_original_live_rate": original_live_rate,
+            "debug_feature_ids": sorted(fids),
+            "debug_alias_names": sorted({name.lower().strip() for name in ALIAS_GROUPS.get(fname, [fname])})
         })
 
     # Sort feature catalog: strategic differentiating features first, sorted by delta and current rate
@@ -2176,6 +2409,15 @@ def compute_model_progression(
     specs_data = compute_model_specifications(c, model_name, generations, model_segment_id, model_vt_id)
     conn.close()
 
+    current_matrix_features = [
+        f for f in feature_records
+        if f.get("rate_curr", 0.0) > 0
+        or any(
+            c_data.get("current_rate", 0.0) > 0
+            for c_data in f.get("competitor_rates", {}).values()
+        )
+    ]
+
     historical_capability = {
         'has_year_wise_data': False,
         'has_generation_data': len(generations) > 1,
@@ -2243,7 +2485,7 @@ def compute_model_progression(
         "ladder": ladder,
         "quadrants": quadrants,
         "innovations_by_gen": {k: v[:8] for k, v in innovations_by_gen.items()},
-        "features": feature_records
+        "features": current_matrix_features
     }
 
 

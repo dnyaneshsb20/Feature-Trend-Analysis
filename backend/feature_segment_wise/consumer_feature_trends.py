@@ -887,7 +887,28 @@ def compute_segment_trends(
     }
 
     # Top Executive KPIs
-    top_megatrend = s_curve_candidates[0] if s_curve_candidates else (feature_records[0] if feature_records else None)
+    # Top Executive KPI — Overall Market Strategic Megatrend
+    megatrend_candidates = [
+        feature for feature in feature_records
+        if not feature.get("is_baseline", False)
+        and not feature.get("is_legacy", False)
+        and feature.get("delta_p", 0) > 0
+    ]
+
+    megatrend_candidates.sort(
+        key=lambda feature: (
+            feature.get("delta_p", 0),
+            feature.get("rate_curr", 0),
+            feature.get("momentum_score", 0)
+        ),
+        reverse=True
+    )
+
+    top_megatrend = (
+        megatrend_candidates[0]
+        if megatrend_candidates
+        else None
+    )
     top_democratization = ladder[0] if ladder else None
 
     # Tata Competitive Posture
