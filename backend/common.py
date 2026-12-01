@@ -51,7 +51,8 @@ MANDATORY_BASELINE = {
     'inside rear view mirror', 'outside rear view mirror', 'day & night rear view mirror',
     'seat belt warning', 'door ajar warning', 'anti-lock braking system (abs)',
     'anti-theft device', 'anti-theft alarm', 'ebd', 'electronic brakeforce distribution (ebd)',
-    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster'
+    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster', 'navigation system', 
+    'boot / trunk opener', 'boot opening'
 }
 
 # Genuine Legacy Technologies
@@ -74,7 +75,7 @@ STRATEGIC_FEATURES = {
     'over the air (ota) updates', 'smartwatch app', 'remote ac on/off',
     'lane keep assist', 'forward collision warning', 'automatic emergency braking',
     'rear ac vents', '6+ airbags (standard / curtain)', 'large touchscreen (≥10-inch)',
-    '360-degree surround camera'
+    '360-degree surround camera', 'real-time vehicle tracking', 'find my car location', 'live location'
 }
 
 # Attribute exclusions
@@ -91,7 +92,7 @@ EXCLUDED_ATTRIBUTES = {
     'petrol highway mileage', 'diesel highway mileage', 'cng mileage arai',
     'front tread', 'rear tread', 'gearbox',
     'drive mode types', 'ambient light colour (numbers)', 'upholstery',
-    'lighting', 'antenna', 'cup holders', 'boot opening', 'safety airbags',
+    'lighting', 'antenna', 'cup holders', 'safety airbags',
     'alloy wheel size', 'wheels type', 'acceleration', '0-100kmph', '0-60kmph',
     'acceleration 0-60kmph', 'petrol mileage arai',
     'diesel mileage arai', 'shock absorbers type',
@@ -143,7 +144,7 @@ ALIAS_GROUPS = {
     'Tyre Pressure Monitoring System (TPMS)': ['tpms', 'tyre pressure monitoring system (tpms)', 'tyre pressure monitor'],
     'Brake Assist': ['brake assist', 'electronic brake assist (eba)'],
     'KeyLess Entry': ['keyless entry', 'smart keyless entry', 'smart key band', 'push button start / keyless entry'],
-    'Boot / Trunk Opener': ['trunk opener', 'remote trunk opener', 'boot opener', 'power boot'],
+    'Boot / Trunk Opener': ['trunk opener', 'remote trunk opener', 'boot opener', 'boot opening', 'remote boot open', 'power boot'],
     'Cruise Control': ['cruise control', 'electronic cruise control', 'manual cruise control'],
     'Adaptive Cruise Control': ['adaptive cruise control', 'acc', 'intelligent cruise control', 'radar cruise control'],
     'Blind Spot Monitor': ['blind spot monitor', 'blind spot detection', 'blind spot warning'],
@@ -152,6 +153,7 @@ ALIAS_GROUPS = {
     'Rain Sensing Wipers': ['rain sensing wipers', 'rain sensing wiper', 'automatic wipers', 'auto wipers'],
     'Automatic Headlamps': ['automatic headlamps', 'auto headlamps', 'automatic headlights'],
     'Connected Car Tech': ['connected car tech', 'connected car features', 'inbuilt apps', 'telematics', 'i-connect', 'suzuki connect', 'bluelink', 'kia connect', 'ira'],
+    'Real-Time Vehicle Tracking': ['real-time vehicle tracking', 'find my car location', 'live location', 'vehicle tracking', 'find my car'],
     'Drive Modes': ['drive modes', 'drive mode types']
 }
 
@@ -195,6 +197,7 @@ CANONICAL_CATEGORY_MAP = {
     'Rain Sensing Wipers': 'Exterior',
     'Automatic Headlamps': 'Exterior',
     'Connected Car Tech': 'Advance Internet Feature',
+    'Real-Time Vehicle Tracking': 'Comfort & Convenience',
     'Drive Modes': 'Comfort & Convenience'
 }
 

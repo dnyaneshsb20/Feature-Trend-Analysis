@@ -830,7 +830,15 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
       activeTimelineSeries.forEach((series, sIdx) => {
         const introYr: number | null | undefined = series.intro_year;
 
-        // Origin anchor: every series has 0% at the left edge so a line visually connects to the bottom-left corner
+        // If the feature was never introduced by this model, do not plot any points
+        if (introYr === null || introYr === undefined) {
+          row[`series_${sIdx}`] = null;
+          row[`series_${sIdx}_isMilestone`] = false;
+          row[`series_${sIdx}_gen`] = null;
+          return;
+        }
+
+        // Origin anchor: 0% at minTimelineYear so the curve visually ramps up from the baseline
         if (yr === minTimelineYear) {
           row[`series_${sIdx}`] = 0.0;
           row[`series_${sIdx}_isMilestone`] = false;
@@ -838,7 +846,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
           return;
         }
 
-        if (introYr === null || introYr === undefined || yr < introYr) {
+        // Prior to market introduction, keep points null
+        if (yr < introYr) {
           row[`series_${sIdx}`] = null;
           row[`series_${sIdx}_isMilestone`] = false;
           row[`series_${sIdx}_gen`] = null;
@@ -847,29 +856,14 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
         const exactPt = series.data.find((d) => d.year === yr);
         if (exactPt) {
-          if (exactPt.rate > 0) {
-            row[`series_${sIdx}`] = exactPt.rate;
-            row[`series_${sIdx}_isMilestone`] = true;
-            row[`series_${sIdx}_gen`] = exactPt.gen_label;
-          } else {
-            // Rate is 0 at this point. If this is 2026 live anchor and previous generation was active, carry forward:
-            const pastPts = series.data.filter((d) => d.year < yr && d.rate > 0);
-            const lastPast = pastPts.length > 0 ? pastPts[pastPts.length - 1] : null;
-            if (lastPast && yr === 2026) {
-              row[`series_${sIdx}`] = lastPast.rate;
-              row[`series_${sIdx}_isMilestone`] = false;
-              row[`series_${sIdx}_gen`] = lastPast.gen_label;
-            } else {
-              row[`series_${sIdx}`] = null;
-              row[`series_${sIdx}_isMilestone`] = false;
-              row[`series_${sIdx}_gen`] = null;
-            }
-          }
+          row[`series_${sIdx}`] = exactPt.rate;
+          row[`series_${sIdx}_isMilestone`] = true;
+          row[`series_${sIdx}_gen`] = exactPt.gen_label;
         } else {
-          // Carry forward latest prior rate only when that generation actually had > 0% availability
-          const pastPts = series.data.filter((d) => d.year <= yr && d.rate > 0);
+          // Carry forward latest prior rate across generation lifecycles
+          const pastPts = series.data.filter((d) => d.year <= yr);
           const lastPast = pastPts.length > 0 ? pastPts[pastPts.length - 1] : null;
-          row[`series_${sIdx}`] = lastPast ? lastPast.rate : null;
+          row[`series_${sIdx}`] = lastPast !== null ? lastPast.rate : null;
           row[`series_${sIdx}_isMilestone`] = false;
           row[`series_${sIdx}_gen`] = lastPast?.gen_label ?? null;
         }
@@ -1512,7 +1506,11 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                         <>
                           First introduced in segment by <strong>{selectedFeatureObj.adoption_milestones.pioneer_model}</strong> in <strong>{selectedFeatureObj.adoption_milestones.pioneer_year}</strong>.
                           {selectedFeatureObj.adoption_milestones.tata_intro_year ? (
-                            <> Tata {data.model_name} adopted it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>.</>
+                            selectedFeatureObj.rate_curr > 0 ? (
+                              <> Tata {data.model_name} adopted it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>.</>
+                            ) : (
+                              <> Tata {data.model_name} introduced it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>, but has since phased it out.</>
+                            )
                           ) : (
                             <> Currently not equipped on Tata {data.model_name}.</>
                           )}
@@ -1735,7 +1733,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                     const genLabel = entry.payload?.[`series_${sIdx}_gen`];
                                     const color = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(sIdx + 1) % LINE_COLORS.length];
 
-                                    if (val === null || val === undefined || Number(val) <= 0) {
+                                    const isPhasedOut = series.intro_year && numLabel >= series.intro_year && val !== null && val !== undefined && Number(val) === 0;
+
+                                    if ((val === null || val === undefined || Number(val) <= 0) && !isPhasedOut) {
                                       return (
                                         <div key={entry.dataKey} className="flex items-center justify-between text-slate-400">
                                           <span className="flex items-center gap-1.5">
@@ -1758,7 +1758,9 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                               {series.name} ({series.company})
                                             </span>
                                           </span>
-                                          <span className="font-bold text-slate-900">{Number(val).toFixed(1)}%</span>
+                                          <span className={`font-bold ${isPhasedOut ? "text-amber-600" : "text-slate-900"}`}>
+                                            {Number(val).toFixed(1)}%{isPhasedOut ? " (Phased Out)" : ""}
+                                          </span>
                                         </div>
                                         {genLabel && (
                                           <div className="text-[10px] text-slate-500 pl-4 flex items-center gap-1.5">
@@ -1799,9 +1801,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                               strokeDasharray={series.is_oem ? undefined : "5 3"}
                               dot={(dotProps: any) => {
                                 const { cx, cy, value, payload } = dotProps;
-                                if (value === null || value === undefined || Number(value) <= 0) return null;
+                                if (value === null || value === undefined) return null;
                                 const isMilestone = payload?.[`series_${idx}_isMilestone`];
                                 if (!isMilestone) return null; // Draw markers ONLY at actual generation milestones
+                                if (Number(value) <= 0 && (!series.intro_year || payload.year < series.intro_year)) return null;
                                 return (
                                   <circle
                                     key={`dot-${idx}-${payload.year}`}
@@ -2075,7 +2078,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                               {f.pioneer_is_tata ? (
                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
                                   <Award className="w-3 h-3 text-emerald-600" />
-                                  Tata Pioneer ({f.tata_intro_year || "Debut"})
+                                  TATA Pioneer ({f.tata_intro_year || "Debut"})
                                 </span>
                               ) : f.pioneer_model ? (
                                 <>

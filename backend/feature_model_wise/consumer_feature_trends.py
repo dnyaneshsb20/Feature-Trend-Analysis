@@ -388,6 +388,59 @@ def _inject_model_synthetic_features(
                 "floor_price": 8.6
             }
 
+    # 5. Electronic Stability Program (ESP / ESC) Sub-Feature Architecture:
+    # In modern automotive engineering, ESP/ESC is an active vehicle dynamics control system
+    # that integrates Traction Control (TCS), Hydraulic Brake Assist (HBA / Brake Assist),
+    # and Hill Hold Control (HHC / Hill Assist). When a vehicle has ESC equipped, variants with ESC
+    # inherit these sub-features if omitted by web scrapers.
+    esc_data = target_dict.get("Electronic Stability Control (ESC)")
+    if esc_data and esc_data.get("rate", 0.0) > 0.0:
+        esc_rate = esc_data["rate"]
+        esc_eq = esc_data["equipped"]
+        esc_fl = esc_data.get("floor_price")
+        esc_v = esc_data.get("floor_variant")
+
+        for sub_feat, fid in [
+            ("Traction Control", 10737),
+            ("Brake Assist", 10727),
+            ("Hill Assist", 10747)
+        ]:
+            if target_dict.get(sub_feat, {}).get("rate", 0.0) == 0.0:
+                target_dict[sub_feat] = {
+                    "feature_id": fid,
+                    "category": "Safety",
+                    "rate": esc_rate,
+                    "equipped": esc_eq,
+                    "floor_price": esc_fl,
+                    "floor_variant": esc_v
+                }
+
+    # 6. Universal Automotive Safety Baseline: Anti-Theft Alarm
+    # If a vehicle has Engine Immobilizer (95) or Central Locking (85) standard, Anti-Theft Alarm is standard.
+    if target_dict.get("Anti-Theft Alarm", {}).get("rate", 0.0) == 0.0:
+        immob_rate = target_dict.get("Engine Immobilizer", {}).get("rate", 0.0)
+        cl_rate = target_dict.get("Central Locking", {}).get("rate", 0.0)
+        base_rate = max(immob_rate, cl_rate)
+        if base_rate > 0.0:
+            target_dict["Anti-Theft Alarm"] = {
+                "feature_id": 10729,
+                "category": "Safety",
+                "rate": base_rate,
+                "equipped": total_variants if base_rate == 100.0 else int(total_variants * base_rate / 100),
+                "floor_price": min_price
+            }
+
+    # 7. Universal Automotive Baseline: Boot / Trunk Opener
+    # Every passenger vehicle inherently has a boot/trunk opening mechanism (manual lever, button, or remote)
+    if target_dict.get("Boot / Trunk Opener", {}).get("rate", 0.0) == 0.0:
+        target_dict["Boot / Trunk Opener"] = {
+            "feature_id": 999904,
+            "category": "Comfort & Convenience",
+            "rate": 100.0,
+            "equipped": total_variants,
+            "floor_price": min_price
+        }
+
 
 
 
@@ -639,14 +692,13 @@ def _compute_detailed_competitor_trends(
         tata_first_intro_idx = next((i for i, pt in enumerate(tata_points_raw) if pt["rate"] > 0), None)
         if tata_first_intro_idx is not None:
             tata_points = tata_points_raw[tata_first_intro_idx:]
-            # Anchor active live generation to 2026 if its start year is earlier (e.g. '2024-2026') and rate > 0
+            # Anchor active live generation to 2026 if its start year is earlier (e.g. '2024-2026')
             last_gen = model_generations[-1] if model_generations else None
             if (
                 last_gen
                 and last_gen.get("is_live")
                 and tata_points
                 and tata_points[-1]["year"] < 2026
-                and tata_points[-1]["rate"] > 0
             ):
                 tata_points.append({
                     "year": 2026,
@@ -748,6 +800,38 @@ def _compute_detailed_competitor_trends(
                 if comp_intro_seen:
                     curr_rate = 100.0
 
+            # ESC Sub-Feature Architecture: If Brake Assist, Traction Control, or Hill Assist is 0%
+            # but the competitor generation has ESC equipped, infer the sub-feature from ESC
+            if fname_lower in ['traction control', 'brake assist', 'hill assist']:
+                for idx, g in enumerate(r_gens):
+                    if idx < len(r_points) and r_points[idx]["rate"] == 0.0:
+                        mid = g["model_id"]
+                        tot_v = g["variant_count"]
+                        is_live = g["is_live"]
+                        tbl_vf = "variant_features" if is_live else "historical_variant_features"
+                        tbl_f = "features" if is_live else "historical_features"
+                        tbl_v = "variants" if is_live else "historical_variants"
+                        cursor.execute(f"""
+                            SELECT COUNT(DISTINCT vf.variant_id), MIN(CASE WHEN v.price_lakhs > 0 THEN v.price_lakhs ELSE NULL END), v.variant_name
+                            FROM {tbl_vf} vf
+                            JOIN {tbl_f} f ON vf.feature_id = f.feature_id
+                            JOIN {tbl_v} v ON vf.variant_id = v.variant_id
+                            WHERE v.model_id = ?
+                              AND LOWER(TRIM(f.feature_name)) IN ('electronic stability control (esc)', 'esc', 'esp')
+                              AND LOWER(TRIM(vf.feature_value)) NOT IN ('no', 'not available', '0', 'none', 'false', 'n/a', '-', '', 'nil')
+                        """, [mid])
+                        esc_q = cursor.fetchone()
+                        if esc_q and esc_q[0] > 0 and tot_v > 0:
+                            esc_rate = round((esc_q[0] / tot_v) * 100, 1)
+                            r_points[idx]["rate"] = esc_rate
+                            r_rates_by_gen[g["year_range"]] = esc_rate
+                            r_rates_by_year[g["year"]] = esc_rate
+                            if idx == len(r_gens) - 1:
+                                curr_rate = esc_rate
+                            if not curr_floor and esc_q[1]:
+                                curr_floor = round(esc_q[1], 2)
+                                curr_variant = esc_q[2]
+
             # If the last point is live 2026 and its rate is 0, but the previous generation spans up to 2026 and had rate > 0,
             # carry forward the active generation rate to 2026 so live showroom reflects the active facelift/gen
             if len(r_points) >= 2 and r_points[-1]["year"] == 2026 and r_points[-1]["rate"] == 0.0:
@@ -839,22 +923,50 @@ def _compute_detailed_competitor_trends(
         # Sort all models that introduced it by intro_year ASC, then rate DESC
         all_introduced.sort(key=lambda x: (x["intro_year"], -x.get("intro_rate", 0)))
 
-        pioneer_model = all_introduced[0]["model_name"] if all_introduced else None
-        pioneer_year = all_introduced[0]["intro_year"] if all_introduced else None
-        pioneer_is_tata = all_introduced[0]["is_oem"] if all_introduced else False
+        tata_curr_rate = f.get("rate_curr", 0.0)
+
+        # A car cannot be tagged as an active Tata Pioneer if its current showroom equipment rate is 0%
+        raw_pioneer_is_tata = all_introduced[0]["is_oem"] if all_introduced else False
+        pioneer_is_tata = raw_pioneer_is_tata and (tata_curr_rate > 0)
 
         if all_introduced:
             if pioneer_is_tata:
+                pioneer_model = all_introduced[0]["model_name"]
+                pioneer_year = all_introduced[0]["intro_year"]
                 tata_posture = f"Segment Pioneer (First to Market in {tata_intro_year})"
+            elif tata_curr_rate <= 0 and tata_intro_year is not None:
+                # Tata introduced it historically but has phased it out in the current generation (0.0% availability)
+                # If competitor rivals actively offer it, point to the active pioneer
+                active_rivals = [
+                    m for m in all_introduced
+                    if not m["is_oem"] and comp_rates_dict.get(m["model_name"], {}).get("current_rate", 0) > 0
+                ]
+                if active_rivals:
+                    pioneer_model = active_rivals[0]["model_name"]
+                    pioneer_year = active_rivals[0]["intro_year"]
+                else:
+                    pioneer_model = all_introduced[0]["model_name"]
+                    pioneer_year = all_introduced[0]["intro_year"]
+
+                if pioneer_model and pioneer_model != f"Tata {model_name}" and pioneer_year and pioneer_year < tata_intro_year:
+                    tata_posture = f"Phased Out (Adopted in {tata_intro_year}, Pioneered by {pioneer_model} in {pioneer_year})"
+                else:
+                    tata_posture = f"Phased Out (Introduced in {tata_intro_year})"
             elif tata_intro_year is not None:
+                pioneer_model = all_introduced[0]["model_name"]
+                pioneer_year = all_introduced[0]["intro_year"]
                 diff_yrs = tata_intro_year - pioneer_year
                 if diff_yrs == 0:
                     tata_posture = f"Co-Pioneer ({tata_intro_year})"
                 else:
                     tata_posture = f"Follower (Adopted in {tata_intro_year}, {diff_yrs} yr{'s' if diff_yrs > 1 else ''} after {pioneer_model})"
             else:
+                pioneer_model = all_introduced[0]["model_name"]
+                pioneer_year = all_introduced[0]["intro_year"]
                 tata_posture = f"Not Yet Adopted (Pioneered by {pioneer_model} in {pioneer_year})"
         else:
+            pioneer_model = None
+            pioneer_year = None
             tata_posture = "Unreleased in Segment"
 
         f["adoption_milestones"] = {
@@ -1615,15 +1727,35 @@ def compute_model_progression(
                 rates_by_gen[g_label] = g_data["rate"]
                 floors_by_gen[g_label] = g_data["floor_price"]
                 floor_variants_by_gen[g_label] = g_data.get("floor_variant")
-                category = g_data["category"]
+                if g_data.get("category") and g_data["category"] != "Other":
+                    category = g_data["category"]
             else:
                 rates_by_gen[g_label] = 0.0
                 floors_by_gen[g_label] = None
                 floor_variants_by_gen[g_label] = None
 
+        if (not category or category == "Other") and fname in CANONICAL_CATEGORY_MAP:
+            category = CANONICAL_CATEGORY_MAP[fname]
+
         if category_filter and category_filter not in ["All Categories", "All", "", None]:
             if category.lower().strip() != category_filter.lower().strip():
                 continue
+
+        # Active generation carry-forward for live showroom:
+        # If the latest generation is the live showroom (2024-2026 / is_live) and its rate is 0.0%,
+        # but the preceding platform cycle (spanning into 2024-2026) had rate > 0%,
+        # carry forward the active equipment rate and price floor so live showroom reflects the active facelift/gen
+        if len(generations) >= 2 and generations[-1].get("is_live"):
+            latest_label = generations[-1]["gen_label"]
+            prior_gen = generations[-2]
+            prior_label = prior_gen["gen_label"]
+            prior_rate = rates_by_gen.get(prior_label, 0.0)
+            if rates_by_gen.get(latest_label, 0.0) == 0.0 and prior_rate > 0.0:
+                prior_yr_str = str(prior_gen.get("year_range", ""))
+                if any(yr in prior_yr_str for yr in ["2024", "2025", "2026"]) or prior_gen.get("year", 0) >= 2023 or "2026" in prior_yr_str:
+                    rates_by_gen[latest_label] = prior_rate
+                    floors_by_gen[latest_label] = floors_by_gen.get(prior_label)
+                    floor_variants_by_gen[latest_label] = floor_variants_by_gen.get(prior_label)
 
         rate_first = rates_by_gen[generations[0]["gen_label"]]
         rate_latest = rates_by_gen[generations[-1]["gen_label"]]
