@@ -138,6 +138,253 @@ def _resolve_live_floor_pair(cursor, model_id: int, feature_ids: set, alias_name
     return None, None
 
 
+def _is_explicit_current_absence(
+    cursor: sqlite3.Cursor,
+    model_id: int,
+    alias_names: List[str],
+    total_variants: int
+) -> bool:
+    """Require explicit negative rows for every live trim; missing rows are not evidence."""
+    aliases = sorted({str(name).lower().strip() for name in alias_names if name})
+    if not aliases or total_variants <= 0:
+        return False
+
+    negative_values = [
+        "no", "not available", "0", "none", "false", "n/a", "-", "",
+        "nil", "optional", "not applicable"
+    ]
+    negative_placeholders = ",".join("?" for _ in negative_values)
+    alias_placeholders = ",".join("?" for _ in aliases)
+
+    cursor.execute(f"""
+        SELECT
+            COUNT(DISTINCT CASE
+                WHEN LOWER(TRIM(vf.feature_value)) NOT IN ({negative_placeholders})
+                THEN v.variant_id
+            END) AS positive_count,
+            COUNT(DISTINCT CASE
+                WHEN LOWER(TRIM(vf.feature_value)) IN ({negative_placeholders})
+                THEN v.variant_id
+            END) AS negative_count,
+            COUNT(DISTINCT v.variant_id) AS alias_row_count
+        FROM variants v
+        JOIN variant_features vf ON v.variant_id = vf.variant_id
+        JOIN features f ON vf.feature_id = f.feature_id
+        WHERE v.model_id = ?
+          AND LOWER(TRIM(f.feature_name)) IN ({alias_placeholders})
+    """, negative_values + negative_values + [model_id] + aliases)
+
+    row = cursor.fetchone()
+    if not row:
+        return False
+
+    positive_count = row["positive_count"]
+    negative_count = row["negative_count"]
+    alias_row_count = row["alias_row_count"]
+    return (
+        positive_count == 0
+        and negative_count == total_variants
+        and alias_row_count == total_variants
+    )
+
+
+def _is_reliable_historical_phaseout(
+    cursor: sqlite3.Cursor,
+    latest_generation: Dict[str, Any],
+    prior_rates: Dict[str, float],
+    feature_name: str,
+    latest_feature_data: Dict[str, Any],
+    gen_feature_map: Dict[int, Dict[str, Any]],
+    latest_idx: int
+) -> bool:
+    """Apply one shared evidence-based rule for all feature phase-out statuses."""
+    if not latest_generation or not latest_generation.get("is_live"):
+        return False
+    if not any(float(rate or 0.0) > 0.0 for rate in prior_rates.values()):
+        return False
+    if latest_feature_data.get("superseded_by"):
+        return False
+
+    equivalent_name = TECH_SUCCESSION.get(feature_name.lower().strip())
+    if equivalent_name:
+        equivalent_data = gen_feature_map.get(latest_idx, {}).get(equivalent_name, {})
+        if float(equivalent_data.get("rate", 0.0) or 0.0) >= 60.0:
+            return False
+
+    alias_names = ALIAS_GROUPS.get(feature_name, [feature_name])
+    total_variants = int(latest_generation.get("variant_count", 0) or 0)
+    if float(latest_feature_data.get("rate", 0.0) or 0.0) != 0.0:
+        return False
+
+    return _is_explicit_current_absence(
+        cursor,
+        latest_generation["model_id"],
+        alias_names,
+        total_variants
+    )
+
+
+def _get_database_market_pioneer(
+    cursor: sqlite3.Cursor,
+    segment_id: int,
+    vehicle_type: str,
+    feature_name: str
+) -> Optional[Dict[str, Any]]:
+    """Find the earliest supported model in the segment/vehicle type to offer a feature."""
+    alias_names = sorted({
+        str(name).lower().strip()
+        for name in ALIAS_GROUPS.get(feature_name, [feature_name])
+        if str(name).strip()
+    })
+    if not alias_names:
+        alias_names = [feature_name.lower().strip()]
+
+    negative_values = [
+        "no", "not available", "0", "none", "false", "n/a", "-", "",
+        "nil", "optional", "not applicable"
+    ]
+    alias_placeholders = ",".join("?" for _ in alias_names)
+    negative_placeholders = ",".join("?" for _ in negative_values)
+
+    vt_row = cursor.execute(
+        "SELECT vehicle_type_id FROM vehicle_types WHERE UPPER(type_name) = UPPER(?)",
+        [vehicle_type]
+    ).fetchone()
+    if not vt_row:
+        return None
+
+    vt_id = vt_row["vehicle_type_id"]
+    candidates = cursor.execute("""
+        SELECT m.model_id, m.model_name, c.company_name, 'historical' AS source
+        FROM historical_car_models m
+        JOIN companies c ON m.company_id = c.company_id
+        WHERE m.segment_id = ? AND m.vehicle_type_id = ?
+        UNION ALL
+        SELECT m.model_id, m.model_name, c.company_name, 'live' AS source
+        FROM car_models m
+        JOIN companies c ON m.company_id = c.company_id
+        WHERE m.segment_id = ? AND m.vehicle_type_id = ?
+    """, [segment_id, vt_id, segment_id, vt_id]).fetchall()
+
+    earliest = None
+    for candidate in candidates:
+        model_id = candidate["model_id"]
+        model_name = candidate["model_name"]
+        company_name = candidate["company_name"]
+        source = candidate["source"]
+
+        if source == "historical":
+            if feature_name == '6+ Airbags (Standard / Curtain)':
+                cursor.execute("""
+                    SELECT m.model_year_range
+                    FROM historical_variants v
+                    JOIN historical_variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN historical_features f ON vf.feature_id = f.feature_id
+                    JOIN historical_car_models m ON v.model_id = m.model_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) = 'no. of airbags'
+                      AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
+                    LIMIT 1
+                """, [model_id])
+            elif feature_name == 'Large Touchscreen (≥10-inch)':
+                cursor.execute("""
+                    SELECT m.model_year_range
+                    FROM historical_variants v
+                    JOIN historical_variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN historical_features f ON vf.feature_id = f.feature_id
+                    JOIN historical_car_models m ON v.model_id = m.model_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) IN ('touchscreen size', 'touchscreen')
+                      AND (
+                        vf.feature_value LIKE '10%' OR vf.feature_value LIKE '11%' OR
+                        vf.feature_value LIKE '12%' OR vf.feature_value LIKE '14%' OR
+                        vf.feature_value LIKE '15%'
+                      )
+                    LIMIT 1
+                """, [model_id])
+            else:
+                cursor.execute("""
+                    SELECT m.model_year_range
+                    FROM historical_variants v
+                    JOIN historical_variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN historical_features f ON vf.feature_id = f.feature_id
+                    JOIN historical_car_models m ON v.model_id = m.model_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) IN (%s)
+                      AND LOWER(TRIM(vf.feature_value)) NOT IN (%s)
+                    LIMIT 1
+                """ % (alias_placeholders, negative_placeholders),
+                    [model_id] + alias_names + negative_values)
+            evidence_row = cursor.fetchone()
+            if not evidence_row:
+                continue
+
+            model_row = cursor.execute(
+                "SELECT model_year_range FROM historical_car_models WHERE model_id = ?",
+                [model_id]
+            ).fetchone()
+            year_range = model_row["model_year_range"] if model_row else ""
+            match = re.search(r"(\d{4})", year_range or "")
+            intro_year = int(match.group(1)) if match else None
+        else:
+            if feature_name == '6+ Airbags (Standard / Curtain)':
+                cursor.execute("""
+                    SELECT 1
+                    FROM variants v
+                    JOIN variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN features f ON vf.feature_id = f.feature_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) = 'no. of airbags'
+                      AND CAST(NULLIF(TRIM(vf.feature_value), '') AS INTEGER) >= 6
+                    LIMIT 1
+                """, [model_id])
+            elif feature_name == 'Large Touchscreen (≥10-inch)':
+                cursor.execute("""
+                    SELECT 1
+                    FROM variants v
+                    JOIN variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN features f ON vf.feature_id = f.feature_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) IN ('touchscreen size', 'touchscreen')
+                      AND (
+                        vf.feature_value LIKE '10%' OR vf.feature_value LIKE '11%' OR
+                        vf.feature_value LIKE '12%' OR vf.feature_value LIKE '14%' OR
+                        vf.feature_value LIKE '15%'
+                      )
+                    LIMIT 1
+                """, [model_id])
+            else:
+                cursor.execute("""
+                    SELECT 1
+                    FROM variants v
+                    JOIN variant_features vf ON vf.variant_id = v.variant_id
+                    JOIN features f ON vf.feature_id = f.feature_id
+                    WHERE v.model_id = ?
+                      AND LOWER(TRIM(f.feature_name)) IN (%s)
+                      AND LOWER(TRIM(vf.feature_value)) NOT IN (%s)
+                    LIMIT 1
+                """ % (alias_placeholders, negative_placeholders),
+                    [model_id] + alias_names + negative_values)
+            if not cursor.fetchone():
+                continue
+            intro_year = 2026
+
+        if intro_year is None:
+            continue
+
+        display_name = f"Tata {model_name}" if str(company_name).upper() == "TATA" else model_name
+        record = {
+            "model_name": display_name,
+            "company_name": company_name,
+            "intro_year": intro_year,
+            "is_oem": str(company_name).upper() == "TATA"
+        }
+        if earliest is None or (record["intro_year"], record["model_name"]) < (earliest["intro_year"], earliest["model_name"]):
+            earliest = record
+
+    return earliest
+
+
 def _format_car_variant(model_name: str, raw_variant: Optional[str]) -> str:
     """
     Return the clean display label as 'car name variant'.
@@ -1085,6 +1332,20 @@ def _compute_detailed_competitor_trends(
 
         tata_curr_rate = f.get("rate_curr", 0.0)
 
+        prior_tata_rates = {
+            g["gen_label"]: f.get("rates_by_gen", {}).get(g["gen_label"], 0.0)
+            for g in model_generations[:-1]
+        }
+        reliable_tata_phaseout = _is_reliable_historical_phaseout(
+            cursor,
+            model_generations[-1],
+            prior_tata_rates,
+            fname,
+            f,
+            {},
+            0
+        )
+
         # A car cannot be tagged as an active Tata Pioneer if its current showroom equipment rate is 0%
         raw_pioneer_is_tata = all_introduced[0]["is_oem"] if all_introduced else False
         pioneer_is_tata = raw_pioneer_is_tata and (tata_curr_rate > 0)
@@ -1094,21 +1355,29 @@ def _compute_detailed_competitor_trends(
                 pioneer_model = all_introduced[0]["model_name"]
                 pioneer_year = all_introduced[0]["intro_year"]
                 tata_posture = f"Segment Pioneer (First to Market in {tata_intro_year})"
-            elif tata_curr_rate <= 0 and tata_intro_year is not None:
-                # Tata introduced it historically but has phased it out in the current generation (0.0% availability)
-                # If competitor rivals actively offer it, point to the active pioneer
-                active_rivals = [
-                    m for m in all_introduced
-                    if not m["is_oem"] and comp_rates_dict.get(m["model_name"], {}).get("current_rate", 0) > 0
-                ]
-                if active_rivals:
-                    pioneer_model = active_rivals[0]["model_name"]
-                    pioneer_year = active_rivals[0]["intro_year"]
+            elif reliable_tata_phaseout and tata_intro_year is not None:
+                # Only report phase-out after explicit negative evidence across all live trims.
+                # Attribute market debut only when another model in the segment/type has
+                # database evidence earlier than Tata, never from a Tata model introduction.
+                market_pioneer = _get_database_market_pioneer(
+                    cursor,
+                    segment_id,
+                    vehicle_type,
+                    fname
+                )
+                if market_pioneer and not market_pioneer["is_oem"]:
+                    pioneer_model = market_pioneer["model_name"]
+                    pioneer_year = market_pioneer["intro_year"]
                 else:
-                    pioneer_model = all_introduced[0]["model_name"]
-                    pioneer_year = all_introduced[0]["intro_year"]
+                    pioneer_model = None
+                    pioneer_year = None
 
-                if pioneer_model and pioneer_model != f"Tata {model_name}" and pioneer_year and pioneer_year < tata_intro_year:
+                if (
+                    market_pioneer
+                    and not market_pioneer["is_oem"]
+                    and pioneer_year
+                    and pioneer_year < tata_intro_year
+                ):
                     tata_posture = f"Phased Out (Adopted in {tata_intro_year}, Pioneered by {pioneer_model} in {pioneer_year})"
                 else:
                     tata_posture = f"Phased Out (Introduced in {tata_intro_year})"
@@ -2079,7 +2348,18 @@ def compute_model_progression(
             lifecycle_type = "new_introduced"
             quadrant = "Emerging Tech / Differentiator"
             quadrant_color = "amber"
-        elif peak_rate >= 80.0 and rate_latest == 0.0:
+        elif peak_rate >= 80.0 and rate_latest == 0.0 and _is_reliable_historical_phaseout(
+            c,
+            generations[-1],
+            {
+                g["gen_label"]: rates_by_gen.get(g["gen_label"], 0.0)
+                for g in generations[:-1]
+            },
+            fname,
+            {"rate": rate_latest},
+            gen_feature_map,
+            latest_idx
+        ):
             lifecycle = "Phased Out"
             lifecycle_badge = "Phased Out"
             lifecycle_type = "legacy_phased_out" if is_legacy else "phased_out"
