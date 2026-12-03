@@ -5,9 +5,9 @@ import axios from "axios";
 // API BASE URL CONFIGURATION
 // Switch between hosted and local by commenting / uncommenting one line below:
 // ============================================================================
-// export const BASE_URL: string = "https://feature-trend-analysis-u5f8.onrender.com"; // Hosted Backend (Render)
+export const BASE_URL: string = "https://feature-trend-analysis-u5f8.onrender.com"; // Hosted Backend (Render)
 //export const BASE_URL: string = "http://127.0.0.1:8000"; // Local Backend
-export const BASE_URL: string = "https://special-winner-4jv4qp5jpjp7h4rq-8000.app.github.dev";
+//export const BASE_URL: string = "https://special-winner-4jv4qp5jpjp7h4rq-8000.app.github.dev";
 
 // ============================================================================
 
