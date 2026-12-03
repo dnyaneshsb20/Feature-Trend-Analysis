@@ -1248,13 +1248,13 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
         <>
           {/* 3. EXECUTIVE KPI CARDS (3 CARDS GRID) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-stretch">
-            {/* Card 1: Top Strategic Megatrend */}
+            {/* Card 1: Biggest Adoption Gain */}
             <div className="bg-white rounded-xl border-l-4 border-l-blue-600 border border-slate-200 p-2.5 shadow-2xs hover:shadow-sm transition-shadow flex flex-col justify-between h-full">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 flex items-center gap-1">
                     <TrendingUp className="w-3.5 h-3.5" />
-                    Top Strategic Megatrend
+                    Biggest Adoption Gain
                   </span>
                 </div>
                 <h3 className="text-[15px] font-bold text-slate-900 mt-1.5 truncate">
@@ -1346,12 +1346,6 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   {/* First-Mover Leads with Interactive Hover Popover */}
                   <div
                     className="relative group bg-purple-50/80 rounded-lg p-1.5 flex-1 text-center border border-purple-100 hover:bg-purple-100/80 transition-colors cursor-pointer"
-                    title={
-                      data.kpi.tata_posture.leads.length > 0
-                        ? `First-Mover Leads (${data.kpi.tata_posture.lead_count}):\n` +
-                          data.kpi.tata_posture.leads.map((l) => `• ${l.feature}: Tata ${l.tata}% vs Peers ${l.comp}% (+${l.lead}%)`).join("\n")
-                        : "No first-mover leads"
-                    }
                   >
                     <span className="block text-xl font-black text-purple-700 leading-none mb-0.5">
                       {data.kpi.tata_posture.lead_count}
@@ -1361,7 +1355,7 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     {/* Popover on Hover (Light Theme matching site UI) */}
                     <div className="absolute left-0 top-full pt-1.5 hidden group-hover:flex flex-col z-50 pointer-events-auto">
                       <div className="w-[390px] max-h-72 overflow-y-auto bg-white text-slate-800 rounded-xl shadow-2xl p-2.5 border border-slate-200 text-xs text-left">
-                        <div className="flex items-center justify-between border-b border-purple-100 pb-1.5 mb-2 bg-purple-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5 sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+                        <div className="flex items-center justify-between border-b border-purple-100 pb-1.5 mb-2 bg-purple-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5">
                           <span className="font-bold text-purple-900 text-[11px] uppercase tracking-wide">
                             First-Mover Leads ({data.kpi.tata_posture.lead_count} Features)
                           </span>
@@ -1411,12 +1405,6 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                   {/* Opportunity Gaps with Interactive Hover Popover */}
                   <div
                     className="relative group bg-amber-50/80 rounded-lg p-1.5 flex-1 text-center border border-amber-100 hover:bg-amber-100/80 transition-colors cursor-pointer"
-                    title={
-                      data.kpi.tata_posture.gaps.length > 0
-                        ? `Opportunity Gaps (${data.kpi.tata_posture.gap_count}):\n` +
-                          data.kpi.tata_posture.gaps.map((g) => `• ${g.feature}: Peers ${g.comp}% (${g.comp_winner || "Competitor"}) vs Tata ${g.tata}% (-${g.gap}%)`).join("\n")
-                        : "No opportunity gaps"
-                    }
                   >
                     <span className="block text-xl font-black text-amber-700 leading-none mb-0.5">
                       {data.kpi.tata_posture.gap_count}
@@ -1426,7 +1414,7 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     {/* Popover on Hover (Light Theme matching site UI) */}
                     <div className="absolute right-0 top-full pt-1.5 hidden group-hover:flex flex-col z-50 pointer-events-auto">
                       <div className="w-[390px] max-h-72 overflow-y-auto bg-white text-slate-800 rounded-xl shadow-2xl p-2.5 border border-slate-200 text-xs text-left">
-                        <div className="flex items-center justify-between border-b border-amber-100 pb-1.5 mb-2 bg-amber-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5 sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+                        <div className="flex items-center justify-between border-b border-amber-100 pb-1.5 mb-2 bg-amber-50/70 p-2 rounded-t-lg -mx-2.5 -mt-2.5">
                           <span className="font-bold text-amber-900 text-[11px] uppercase tracking-wide">
                             Opportunity Gaps ({data.kpi.tata_posture.gap_count} Features)
                           </span>
@@ -1772,9 +1760,9 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-rose-800 flex items-center gap-1.5">
                     <ArrowDownRight className="w-4 h-4 text-rose-600" />
-                    INITIAL STATE OR PHASE OUT
+                    PHASE OUT
                   </span>
-                  <span className="text-[10px] text-rose-600 font-medium">Early-stage adoption or phased out features</span>
+                  <span className="text-[10px] text-rose-600 font-medium">Phased out features</span>
                 </div>
                 <div className="flex flex-wrap gap-1 pt-1">
                   {data.quadrants.declining.length > 0 ? (
@@ -1795,7 +1783,7 @@ const SegmentWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                       </span>
                     ))
                   ) : (
-                    <span className="text-xs text-slate-400 italic">No initial state or phased out features identified</span>
+                    <span className="text-xs text-slate-400 italic">No phased out features identified</span>
                   )}
                 </div>
               </div>

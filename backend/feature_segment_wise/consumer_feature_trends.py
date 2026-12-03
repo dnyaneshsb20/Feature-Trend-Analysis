@@ -327,15 +327,19 @@ def _build_segment_feature_record(
 
     # Domain-Accurate Lifecycle Status (F13, F08)
     # Clean, intuitive lifecycle classification (Option A: Standard, Trending, Popular, New, Top End Only, Discontinued)
+    peak_hist_rate = max((float(v or 0.0) for v in rates.values()), default=0.0)
+    is_genuine_zero_phaseout = is_legacy or p_base >= 15.0 or peak_hist_rate >= 20.0
+    is_genuine_decline_phaseout = (delta_p <= -15.0 or (is_legacy and delta_p <= -5.0)) and p_curr < 50.0
+
     if p_curr == 0.0:
         lifecycle = "Discontinued"
         lifecycle_type = "legacy_phased_out" if is_legacy else "discontinued"
-        quadrant = "Initial State or Phase Out"
+        quadrant = "Phased Out / Sunset Tech" if is_genuine_zero_phaseout else "Unclassified / Niche"
         quadrant_color = "rose" if is_legacy else "slate"
-    elif delta_p <= -15.0 or (is_legacy and delta_p <= -5.0):
+    elif is_genuine_decline_phaseout:
         lifecycle = "Discontinued" if is_legacy else "Declining"
         lifecycle_type = "legacy_phased_out" if is_legacy else "declining_adoption"
-        quadrant = "Initial State or Phase Out"
+        quadrant = "Phased Out / Sunset Tech"
         quadrant_color = "orange"
     elif (is_baseline and p_curr >= 50.0) or p_curr >= 85.0:
         lifecycle = "Standard"

@@ -116,6 +116,9 @@ interface AdoptionMilestoneItem {
   is_oem: boolean;
 }
 
+const isConfirmedTataPhaseOut = (feature?: FeatureRecord | null): boolean =>
+  Boolean((feature?.adoption_milestones?.tata_posture || feature?.tata_posture || "").startsWith("Phased Out"));
+
 interface AdoptionMilestones {
   pioneer_model: string | null;
   pioneer_year: number | null;
@@ -460,6 +463,8 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
 
   // Technical Specifications Data (available on model selection or full load)
   const activeSpecs = data?.specifications || modelOverview?.specifications;
+  const latestGenYearMatch = String(data?.generations?.[data.generations.length - 1]?.year_range || "").match(/(\d{4})\s*$/);
+  const latestGenYear = latestGenYearMatch ? Number(latestGenYearMatch[1]) : null;
 
   // Table Filtering & Sorting (Consumer Features)
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -1563,8 +1568,10 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                           {selectedFeatureObj.adoption_milestones.tata_intro_year ? (
                             selectedFeatureObj.rate_curr > 0 ? (
                               <> Tata {data.model_name} adopted it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>.</>
+                            ) : isConfirmedTataPhaseOut(selectedFeatureObj) ? (
+                              <> Tata {data.model_name} introduced it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>, and phased it out in <strong>{latestGenYear || "the current generation"}</strong>.</>
                             ) : (
-                              <> Tata {data.model_name} introduced it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>, but has since phased it out.</>
+                              <> Tata {data.model_name} introduced it in <strong>{selectedFeatureObj.adoption_milestones.tata_intro_year}</strong>.</>
                             )
                           ) : (
                             <> Currently not equipped on Tata {data.model_name}.</>
@@ -1788,7 +1795,15 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                     const genLabel = entry.payload?.[`series_${sIdx}_gen`];
                                     const color = series.is_oem ? "#2563eb" : series.color || LINE_COLORS[(sIdx + 1) % LINE_COLORS.length];
 
-                                    const isPhasedOut = series.intro_year && numLabel >= series.intro_year && val !== null && val !== undefined && Number(val) === 0;
+                                    const isPhasedOut = Boolean(
+                                      series.is_oem &&
+                                      isConfirmedTataPhaseOut(selectedFeatureObj) &&
+                                      series.intro_year &&
+                                      numLabel >= series.intro_year &&
+                                      val !== null &&
+                                      val !== undefined &&
+                                      Number(val) === 0
+                                    );
 
                                     if ((val === null || val === undefined || Number(val) <= 0) && !isPhasedOut) {
                                       return (
@@ -2142,7 +2157,11 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                   </span>
                                   <span className="text-[10px] text-slate-500">
                                     {f.tata_intro_year
-                                      ? (f.rate_curr > 0 ? `Tata: ${f.tata_intro_year}` : `Tata: Phased Out (${f.tata_intro_year})`)
+                                      ? (f.rate_curr === 0 && isConfirmedTataPhaseOut(f)
+                                          ? (f.pioneer_model && !/^TATA\b/i.test(f.pioneer_model)
+                                              ? `Tata: ${f.tata_intro_year} • Phased Out (${latestGenYear || f.tata_intro_year})`
+                                              : `Tata: Phased Out (${latestGenYear || f.tata_intro_year})`)
+                                          : `Tata: ${f.tata_intro_year}`)
                                       : "Tata: Unreleased"}
                                   </span>
                                 </>

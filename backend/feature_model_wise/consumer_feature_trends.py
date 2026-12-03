@@ -562,6 +562,20 @@ def _inject_model_synthetic_features(
     table_vf = "variant_features" if is_live else "historical_variant_features"
     table_f = "features" if is_live else "historical_features"
 
+    min_price_variant = None
+    if min_price is not None:
+        cursor.execute(f"""
+            SELECT v.variant_name
+            FROM {table_v} v
+            WHERE v.model_id = ?
+              {v_clause if not is_live else ""}
+              AND v.price_lakhs > 0
+            ORDER BY v.price_lakhs ASC, v.variant_id ASC
+            LIMIT 1
+        """, [model_id] + ([] if is_live else v_params))
+        min_var_row = cursor.fetchone()
+        min_price_variant = min_var_row[0] if min_var_row else None
+
     # 1. 6+ Airbags - Count >= 6 only (F05)
     cursor.execute(f"""
         SELECT COUNT(DISTINCT v.variant_id), MIN(v.price_lakhs)
@@ -660,7 +674,8 @@ def _inject_model_synthetic_features(
                 "category": "Comfort & Convenience",
                 "rate": 100.0,
                 "equipped": total_variants,
-                "floor_price": min_price
+                "floor_price": min_price,
+                "floor_variant": min_price_variant
             }
         # C-SUVs & Premium Hatchbacks (Nexon, Altroz, Punch): 100% equipped (Base trim has Front PW, higher trims have 4-door PW)
         elif any(k in m_upper for k in ['NEXON', 'ALTROZ', 'PUNCH']):
@@ -669,30 +684,36 @@ def _inject_model_synthetic_features(
                 "category": "Comfort & Convenience",
                 "rate": 100.0,
                 "equipped": total_variants,
-                "floor_price": min_price
+                "floor_price": min_price,
+                "floor_variant": min_price_variant
             }
         # Entry Hatchbacks / Compact Sedans (Tiago, Tigor): Deduce from variants (XT, XZ, XM, EV, CNG have PW)
         elif any(k in m_upper for k in ['TIAGO', 'TIGOR']):
             cursor.execute(f"SELECT variant_id, variant_name, price_lakhs FROM {table_v} WHERE model_id = ? {v_clause if not is_live else ''};", [model_id] + ([] if is_live else v_params))
             v_rows = cursor.fetchall()
             eq_vids = []
-            eq_prices = []
+            eq_priced = []
             for vr in v_rows:
-                vname = vr[1].upper() if isinstance(vr, tuple) else vr["variant_name"].upper()
+                raw_vname = vr[1] if isinstance(vr, tuple) else vr["variant_name"]
+                vname = raw_vname.upper()
                 vprice = vr[2] if isinstance(vr, tuple) else vr["price_lakhs"]
                 if not re.search(r'\b(XB|XE)\b', vname) or any(k in vname for k in ['XE+', 'XTA', 'XZ', 'XT', 'XZ+', 'EV', 'CNG']):
                     eq_vids.append(vr[0] if isinstance(vr, tuple) else vr["variant_id"])
                     if vprice:
-                        eq_prices.append(vprice)
+                        eq_priced.append((vprice, raw_vname))
             eq_count = len(eq_vids) if eq_vids else total_variants
             rate = round(eq_count / total_variants * 100, 1) if total_variants > 0 else 100.0
-            fl = min(eq_prices) if eq_prices else min_price
+            if eq_priced:
+                fl, fl_var = min(eq_priced, key=lambda x: x[0])
+            else:
+                fl, fl_var = min_price, min_price_variant
             target_dict["Power Windows"] = {
                 "feature_id": 8433,
                 "category": "Comfort & Convenience",
                 "rate": rate,
                 "equipped": eq_count,
-                "floor_price": fl
+                "floor_price": fl,
+                "floor_variant": fl_var
             }
 
     # 4. Nexon Gen 1 (2017-2020) Specific Historical Omission Syntheses:
@@ -808,7 +829,8 @@ def _inject_model_synthetic_features(
                 "category": "Safety",
                 "rate": base_rate,
                 "equipped": total_variants if base_rate == 100.0 else int(total_variants * base_rate / 100),
-                "floor_price": min_price
+                "floor_price": min_price,
+                "floor_variant": min_price_variant
             }
 
     # 7. Universal Automotive Baseline: Boot / Trunk Opener
@@ -819,7 +841,8 @@ def _inject_model_synthetic_features(
             "category": "Comfort & Convenience",
             "rate": 100.0,
             "equipped": total_variants,
-            "floor_price": min_price
+            "floor_price": min_price,
+            "floor_variant": min_price_variant
         }
 
 
@@ -1365,12 +1388,12 @@ def _compute_detailed_competitor_trends(
                     vehicle_type,
                     fname
                 )
-                if market_pioneer and not market_pioneer["is_oem"]:
+                if market_pioneer:
                     pioneer_model = market_pioneer["model_name"]
                     pioneer_year = market_pioneer["intro_year"]
                 else:
-                    pioneer_model = None
-                    pioneer_year = None
+                    pioneer_model = all_introduced[0]["model_name"]
+                    pioneer_year = all_introduced[0]["intro_year"]
 
                 if (
                     market_pioneer
@@ -2697,6 +2720,8 @@ def compute_model_progression(
             for c_data in f.get("competitor_rates", {}).values()
         )
     ]
+    current_matrix_names = {f["feature_name"] for f in current_matrix_features}
+    s_curves = [sc for sc in s_curves if sc["feature_name"] in current_matrix_names]
 
     historical_capability = {
         'has_year_wise_data': False,
