@@ -1628,7 +1628,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     )}
                   </div>
                   <div className="text-base font-bold text-blue-700 my-0.5 leading-tight">
-                    {(selectedFeatureObj.rate_curr ?? 0).toFixed(1)}%
+                    {`${(selectedFeatureObj.rate_curr ?? 0).toFixed(1)}%`}
                   </div>
                   <div className="text-[10px] text-blue-800 font-medium flex items-center justify-between">
                     <span className="flex items-center gap-1">
@@ -2042,7 +2042,7 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                     <th
                       className="py-2.5 px-2 text-center cursor-pointer hover:bg-slate-100 transition-colors min-w-[130px]"
                       onClick={() => handleSort("market_debut")}
-                      title="When this feature was first introduced in segment and by Tata"
+                      title="Earliest debut among Tata and its direct competitors; Tata's adoption year is shown below when available."
                     >
                       Market Debut {sortField === "market_debut" && (sortAsc ? "↑" : "↓")}
                     </th>
@@ -2155,15 +2155,11 @@ const ModelWiseProgression: React.FC<Props> = ({ vehicleType = "ICE" }) => {
                                   <span className="text-[11px] font-semibold text-slate-800">
                                     {f.pioneer_model.replace(/^(TATA|MARUTI SUZUKI|MARUTI|HYUNDAI|MAHINDRA|KIA|HONDA|TOYOTA|MG|RENAULT|NISSAN|SKODA|VOLKSWAGEN)\s+/i, "")} ({f.pioneer_year})
                                   </span>
-                                  <span className="text-[10px] text-slate-500">
-                                    {f.tata_intro_year
-                                      ? (f.rate_curr === 0 && isConfirmedTataPhaseOut(f)
-                                          ? (f.pioneer_model && !/^TATA\b/i.test(f.pioneer_model)
-                                              ? `Tata: ${f.tata_intro_year} • Phased Out (${latestGenYear || f.tata_intro_year})`
-                                              : `Tata: Phased Out (${latestGenYear || f.tata_intro_year})`)
-                                          : `Tata: ${f.tata_intro_year}`)
-                                      : "Tata: Unreleased"}
-                                  </span>
+                                  {f.tata_intro_year && (
+                                    <span className="text-[10px] text-slate-500">
+                                      Tata: {f.tata_intro_year}
+                                    </span>
+                                  )}
                                 </>
                               ) : (
                                 <span className="text-slate-400 text-xs">—</span>

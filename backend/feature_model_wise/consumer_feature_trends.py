@@ -1353,57 +1353,14 @@ def _compute_detailed_competitor_trends(
         # Sort all models that introduced it by intro_year ASC, then rate DESC
         all_introduced.sort(key=lambda x: (x["intro_year"], -x.get("intro_rate", 0)))
 
-        tata_curr_rate = f.get("rate_curr", 0.0)
-
-        prior_tata_rates = {
-            g["gen_label"]: f.get("rates_by_gen", {}).get(g["gen_label"], 0.0)
-            for g in model_generations[:-1]
-        }
-        reliable_tata_phaseout = _is_reliable_historical_phaseout(
-            cursor,
-            model_generations[-1],
-            prior_tata_rates,
-            fname,
-            f,
-            {},
-            0
-        )
-
-        # A car cannot be tagged as an active Tata Pioneer if its current showroom equipment rate is 0%
         raw_pioneer_is_tata = all_introduced[0]["is_oem"] if all_introduced else False
-        pioneer_is_tata = raw_pioneer_is_tata and (tata_curr_rate > 0)
+        pioneer_is_tata = raw_pioneer_is_tata
 
         if all_introduced:
             if pioneer_is_tata:
                 pioneer_model = all_introduced[0]["model_name"]
                 pioneer_year = all_introduced[0]["intro_year"]
                 tata_posture = f"Segment Pioneer (First to Market in {tata_intro_year})"
-            elif reliable_tata_phaseout and tata_intro_year is not None:
-                # Only report phase-out after explicit negative evidence across all live trims.
-                # Attribute market debut only when another model in the segment/type has
-                # database evidence earlier than Tata, never from a Tata model introduction.
-                market_pioneer = _get_database_market_pioneer(
-                    cursor,
-                    segment_id,
-                    vehicle_type,
-                    fname
-                )
-                if market_pioneer:
-                    pioneer_model = market_pioneer["model_name"]
-                    pioneer_year = market_pioneer["intro_year"]
-                else:
-                    pioneer_model = all_introduced[0]["model_name"]
-                    pioneer_year = all_introduced[0]["intro_year"]
-
-                if (
-                    market_pioneer
-                    and not market_pioneer["is_oem"]
-                    and pioneer_year
-                    and pioneer_year < tata_intro_year
-                ):
-                    tata_posture = f"Phased Out (Adopted in {tata_intro_year}, Pioneered by {pioneer_model} in {pioneer_year})"
-                else:
-                    tata_posture = f"Phased Out (Introduced in {tata_intro_year})"
             elif tata_intro_year is not None:
                 pioneer_model = all_introduced[0]["model_name"]
                 pioneer_year = all_introduced[0]["intro_year"]
@@ -2045,7 +2002,6 @@ def compute_model_progression(
 
     # Fetch feature equipment per generation
     gen_feature_map: Dict[int, Dict[str, Any]] = {}  # {gen_index: {feature_name: info}}
-    feature_name_to_ids: Dict[str, set] = {}
     feature_raw_vals: Dict[str, set] = {}
 
     for g in generations:
@@ -2115,7 +2071,6 @@ def compute_model_progression(
             if fname.lower() in EXCLUDED_ATTRIBUTES:
                 continue
 
-            feature_name_to_ids.setdefault(fname, set()).add(r["feature_id"])
             if r["raw_vals_str"]:
                 feature_raw_vals.setdefault(fname, set()).update(
                     [x.strip() for x in r["raw_vals_str"].split(",") if x.strip()]
@@ -2278,30 +2233,34 @@ def compute_model_progression(
 
         # Data Coverage & Confidence Assessment (F02)
         is_latest_live = generations[-1].get("is_live", False)
-        fids = list(feature_name_to_ids.get(fname, []))
-        if not fids and fname in ALIAS_GROUPS:
-            ph_al = ",".join(["?"] * len(ALIAS_GROUPS[fname]))
-            table_f = "features" if is_latest_live else "historical_features"
-            c.execute(f"SELECT feature_id FROM {table_f} WHERE LOWER(TRIM(feature_name)) IN ({ph_al})", [n.lower() for n in ALIAS_GROUPS[fname]])
-            fids = [r[0] for r in c.fetchall()]
-            feature_name_to_ids[fname] = set(fids)
-
-        if fids:
-            coverage = _get_feature_coverage(c, fids, latest_gen_mid, latest_gen_total_v, v_clause if not is_latest_live else "", v_params if not is_latest_live else [], is_live=is_latest_live)
-        else:
-            g_latest_data = gen_feature_map[latest_idx].get(fname, {})
-            eq = g_latest_data.get("equipped", 0)
-            rt = g_latest_data.get("rate", 0.0)
-            coverage = {
-                "yes": eq, "no": max(0, latest_gen_total_v - eq), "missing": 0, "total": latest_gen_total_v,
-                "known_rate": rt, "coverage_pct": 100.0,
-                "rate_lower_bound": rt, "rate_upper_bound": rt
-            }
+        feature_aliases = sorted({
+            fname.lower().strip(),
+            *(name.lower().strip() for name in ALIAS_GROUPS.get(fname, []))
+        })
+        table_f = "features" if is_latest_live else "historical_features"
+        placeholders = ",".join(["?"] * len(feature_aliases))
+        c.execute(
+            f"SELECT feature_id FROM {table_f} WHERE LOWER(TRIM(feature_name)) IN ({placeholders})",
+            feature_aliases
+        )
+        fids = [r[0] for r in c.fetchall()]
+        coverage = _get_feature_coverage(
+            c,
+            fids,
+            latest_gen_mid,
+            latest_gen_total_v,
+            v_clause if not is_latest_live else "",
+            v_params if not is_latest_live else [],
+            is_live=is_latest_live
+        )
 
         missing_pct = coverage.get('missing', 0) / max(latest_gen_total_v, 1)
         if missing_pct > 0.20:
             data_confidence = "low"
-            data_note = f"Only {coverage['coverage_pct']:.0f}% of variants have recorded values. Rate range: {coverage['rate_lower_bound']:.0f}%-{coverage['rate_upper_bound']:.0f}%."
+            if coverage["coverage_pct"] == 0:
+                data_note = "No current-generation variant data is recorded; availability is unverified."
+            else:
+                data_note = f"Only {coverage['coverage_pct']:.0f}% of variants have recorded values. Rate range: {coverage['rate_lower_bound']:.0f}%-{coverage['rate_upper_bound']:.0f}%."
         elif missing_pct > 0.05:
             data_confidence = "medium"
             data_note = f"{coverage['coverage_pct']:.0f}% coverage."
@@ -2371,6 +2330,12 @@ def compute_model_progression(
             lifecycle_type = "new_introduced"
             quadrant = "Emerging Tech / Differentiator"
             quadrant_color = "amber"
+        elif rate_latest == 0.0 and coverage.get("missing", 0) > 0:
+            lifecycle = "Availability Unverified"
+            lifecycle_badge = "Data Gap"
+            lifecycle_type = "data_gap"
+            quadrant = "Insufficient Current Data"
+            quadrant_color = "slate"
         elif peak_rate >= 80.0 and rate_latest == 0.0 and _is_reliable_historical_phaseout(
             c,
             generations[-1],

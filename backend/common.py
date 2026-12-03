@@ -51,7 +51,7 @@ MANDATORY_BASELINE = {
     'inside rear view mirror', 'outside rear view mirror', 'day & night rear view mirror',
     'seat belt warning', 'door ajar warning', 'anti-lock braking system (abs)',
     'anti-theft device', 'anti-theft alarm', 'ebd', 'electronic brakeforce distribution (ebd)',
-    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster', 'navigation system', 
+    'speedometer', 'tachometer', 'trip meter', 'headlamp beam adjuster',
     'boot / trunk opener', 'boot opening'
 }
 
@@ -134,6 +134,10 @@ ALIAS_GROUPS = {
     'Rear Touchscreen': ['rear touchscreen', 'rear touch screen size'],
     'Wireless Phone Charging': ['wireless phone charging', 'wireless charger'],
     'USB Ports / Charging': ['usb ports', 'usb charger', 'usb & auxiliary input', 'usb port'],
+    'Gear Shift Indicator': ['gear shift indicator', 'gear shift indicator display', 'gear indicator'],
+    'Lumbar Support': ['lumbar support', 'adjustable lumbar support', 'driver seat lumbar support', 'lumbar adjustment'],
+    'Navigation System': ['navigation system', 'navigation via android auto', 'android auto navigation', 'apple carplay navigation'],
+    'Navigation with Live Traffic': ['navigation with live traffic'],
     'Digital Cluster': ['digital cluster', 'digital cluster size', 'digital instrument cluster'],
     'Apple CarPlay': ['apple carplay', 'apple car play'],
     'Android Auto': ['android auto', 'android auto & apple carplay'],
@@ -178,6 +182,10 @@ CANONICAL_CATEGORY_MAP = {
     'Rear Touchscreen': 'Entertainment & Communication',
     'Wireless Phone Charging': 'Entertainment & Communication',
     'USB Ports / Charging': 'Entertainment & Communication',
+    'Gear Shift Indicator': 'Interior',
+    'Lumbar Support': 'Comfort & Convenience',
+    'Navigation System': 'Comfort & Convenience',
+    'Navigation with Live Traffic': 'Advance Internet Feature',
     'Digital Cluster': 'Interior',
     'Apple CarPlay': 'Entertainment & Communication',
     'Android Auto': 'Entertainment & Communication',
